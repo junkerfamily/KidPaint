@@ -1,0 +1,1606 @@
+// KidPaint — First Art Studio
+// Zero-dependency kids paint app designed for easy tapping & zero forced dragging.
+(function () {
+  const CANVAS_W = 1200;
+  const CANVAS_H = 800;
+  const STORAGE_KEY = 'kidpaint_studio_v1';
+  const MAX_HISTORY = 25;
+
+  const SIZES = {
+    small: { brush: 10, crayon: 14, spray: 26, eraser: 24, item: 90, step: 28 },
+    medium: { brush: 22, crayon: 26, spray: 44, eraser: 44, item: 145, step: 42 },
+    large: { brush: 42, crayon: 44, spray: 72, eraser: 72, item: 215, step: 62 },
+  };
+
+  // 9 quick-placement coordinates on 1200x800 canvas
+  const QUICK_SPOTS = [
+    { x: 200, y: 155, label: 'Top Left' },
+    { x: 600, y: 155, label: 'Top Middle' },
+    { x: 1000, y: 155, label: 'Top Right' },
+    { x: 200, y: 400, label: 'Middle Left' },
+    { x: 600, y: 400, label: 'Center' },
+    { x: 1000, y: 400, label: 'Middle Right' },
+    { x: 200, y: 645, label: 'Bottom Left' },
+    { x: 600, y: 645, label: 'Bottom Middle' },
+    { x: 1000, y: 645, label: 'Bottom Right' },
+  ];
+
+  // App state
+  const state = {
+    tool: 'brush', // brush | crayon | spray | fill | shape | sticker | eraser
+    color: '#EF4444',
+    isRainbow: false,
+    rainbowHue: 0,
+    sizeKey: 'medium',
+    shapeId: 'star',
+    shapeFilled: true,
+    stickerId: 'smile',
+    easyMode: true,
+    stickyBrush: false,
+    stickyDown: false,
+    soundOn: true,
+    arrowPaint: true,
+
+    // Paint Buddy cursor for Easy Buttons mode
+    buddy: { x: 600, y: 400 },
+
+    // Active floating shape/sticker that kids can move/resize/recolor with buttons
+    activeItem: null, // { type: 'shape'|'sticker', id, x, y, size, color, filled, rotation }
+
+    // Pointer interaction tracking
+    isDrawing: false,
+    lastPt: null,
+    dragStart: null,
+    dragMode: null, // 'draw' | 'place-item' | 'move-item'
+    itemDragOffset: { x: 0, y: 0 },
+    hasMoved: false,
+
+    // Multi-page management
+    pages: [],
+    currentPageIndex: 0,
+
+    // Undo / Redo for active page
+    undoStack: [],
+    redoStack: [],
+    dirtyHistory: false,
+  };
+
+  // DOM references
+  const paintCanvas = document.getElementById('paint-canvas');
+  const paintCtx = paintCanvas.getContext('2d', { willReadFrequently: true });
+  const overlayCanvas = document.getElementById('overlay-canvas');
+  const overlayCtx = overlayCanvas.getContext('2d');
+  const canvasStage = document.getElementById('canvas-stage');
+  const canvasFrame = document.getElementById('canvas-frame');
+
+  const btnNewPage = document.getElementById('btn-new-page');
+  const btnPages = document.getElementById('btn-pages');
+  const pageCountBadge = document.getElementById('page-count-badge');
+  const btnUndo = document.getElementById('btn-undo');
+  const btnRedo = document.getElementById('btn-redo');
+  const btnClear = document.getElementById('btn-clear');
+  const btnEasyMode = document.getElementById('btn-easy-mode');
+  const btnSave = document.getElementById('btn-save');
+  const btnPrint = document.getElementById('btn-print');
+  const btnSound = document.getElementById('btn-sound');
+  const btnSticky = document.getElementById('btn-sticky');
+
+  const hintText = document.getElementById('hint-text');
+  const easyPad = document.getElementById('easy-pad');
+  const easyPadSub = document.getElementById('easy-pad-sub');
+  const easyMainAction = document.getElementById('easy-main-action');
+  const easyMainIcon = document.getElementById('easy-main-icon');
+  const easyMainLabel = document.getElementById('easy-main-label');
+  const dpadLabel = document.getElementById('dpad-label');
+  const spotLabel = document.getElementById('spot-label');
+  const chkArrowPaint = document.getElementById('chk-arrow-paint');
+  const itemControlsCard = document.getElementById('item-controls-card');
+  const easyFillStyle = document.getElementById('easy-fill-style');
+
+  const activeItemBar = document.getElementById('active-item-bar');
+  const contextTray = document.getElementById('context-tray');
+  const colorPaletteEl = document.getElementById('color-palette');
+  const customColorInput = document.getElementById('custom-color-input');
+
+  const modalNewPage = document.getElementById('modal-new-page');
+  const modalPages = document.getElementById('modal-pages');
+  const modalClear = document.getElementById('modal-clear');
+  const pagesGallery = document.getElementById('pages-gallery');
+
+  // Helper: active drawing color (advances hue when rainbow is active)
+  function getStrokeColor(advance = true) {
+    if (state.isRainbow) {
+      const hex = hslToHex(state.rainbowHue, 92, 54);
+      if (advance) {
+        state.rainbowHue = (state.rainbowHue + 12) % 360;
+      }
+      return hex;
+    }
+    return state.color;
+  }
+
+  function hslToHex(h, s, l) {
+    s /= 100;
+    l /= 100;
+    const k = (n) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    const toHex = (x) => Math.round(x * 255).toString(16).padStart(2, '0');
+    return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+  }
+
+  function hexToRgba(hex) {
+    const clean = hex.replace('#', '');
+    const r = parseInt(clean.substring(0, 2), 16);
+    const g = parseInt(clean.substring(2, 4), 16);
+    const b = parseInt(clean.substring(4, 6), 16);
+    return [r, g, b, 255];
+  }
+
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  function currentPage() {
+    return state.pages[state.currentPageIndex];
+  }
+
+  // ---------------- PAGE PERSISTENCE ----------------
+  function saveToStorage() {
+    try {
+      const payload = {
+        currentPageIndex: state.currentPageIndex,
+        easyMode: state.easyMode,
+        soundOn: state.soundOn,
+        pages: state.pages.map((p) => ({
+          id: p.id,
+          name: p.name,
+          bgColor: p.bgColor,
+          dataUrl: p.dataUrl,
+        })),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      // Storage quota can fill on huge galleries; keep app running smoothly
+      console.warn('Could not save gallery to localStorage:', err);
+    }
+  }
+
+  function loadFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.pages) || parsed.pages.length === 0) return false;
+      state.pages = parsed.pages;
+      state.currentPageIndex = clamp(parsed.currentPageIndex || 0, 0, state.pages.length - 1);
+      if (typeof parsed.easyMode === 'boolean') state.easyMode = parsed.easyMode;
+      if (typeof parsed.soundOn === 'boolean') state.soundOn = parsed.soundOn;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function snapshotCanvas() {
+    return paintCanvas.toDataURL('image/png');
+  }
+
+  function syncCurrentPageData() {
+    const p = currentPage();
+    if (!p) return;
+    p.dataUrl = snapshotCanvas();
+    saveToStorage();
+    updatePageBadge();
+  }
+
+  function updatePageBadge() {
+    pageCountBadge.textContent = String(state.pages.length);
+  }
+
+  function drawImageToCanvas(dataUrl, done) {
+    const img = new Image();
+    img.onload = () => {
+      paintCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+      paintCtx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
+      if (done) done();
+    };
+    img.onerror = () => {
+      paintCtx.fillStyle = '#FFFFFF';
+      paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      if (done) done();
+    };
+    img.src = dataUrl;
+  }
+
+  function createNewPage({ name, bgColor = '#FFFFFF', coloringId = null }) {
+    // Save current page before leaving
+    commitActiveItem(false);
+    if (currentPage()) {
+      currentPage().dataUrl = snapshotCanvas();
+    }
+
+    paintCtx.save();
+    if (coloringId) {
+      window.KidArt.drawColoringPage(paintCtx, coloringId, CANVAS_W, CANVAS_H);
+    } else {
+      paintCtx.fillStyle = bgColor;
+      paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    }
+    paintCtx.restore();
+
+    const pageNum = state.pages.length + 1;
+    const newPage = {
+      id: `page_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: name || `Page ${pageNum}`,
+      bgColor: coloringId ? '#FFFFFF' : bgColor,
+      dataUrl: snapshotCanvas(),
+    };
+    state.pages.push(newPage);
+    state.currentPageIndex = state.pages.length - 1;
+    resetHistoryWithCurrent();
+    state.buddy = { x: CANVAS_W / 2, y: CANVAS_H / 2 };
+    state.stickyDown = false;
+    saveToStorage();
+    updatePageBadge();
+    updateUI();
+    renderOverlay();
+    window.KidSound.newPage();
+  }
+
+  function switchToPage(idx) {
+    if (idx < 0 || idx >= state.pages.length) return;
+    commitActiveItem(false);
+    if (currentPage()) {
+      currentPage().dataUrl = snapshotCanvas();
+    }
+    state.currentPageIndex = idx;
+    state.stickyDown = false;
+    drawImageToCanvas(state.pages[idx].dataUrl, () => {
+      resetHistoryWithCurrent();
+      saveToStorage();
+      updateUI();
+      renderOverlay();
+    });
+    window.KidSound.click();
+  }
+
+  function deletePage(idx) {
+    if (state.pages.length <= 1) {
+      // Wipe the only page instead of leaving zero pages
+      openModal(modalClear);
+      return;
+    }
+    state.pages.splice(idx, 1);
+    if (state.currentPageIndex >= state.pages.length) {
+      state.currentPageIndex = state.pages.length - 1;
+    }
+    drawImageToCanvas(currentPage().dataUrl, () => {
+      resetHistoryWithCurrent();
+      saveToStorage();
+      updatePageBadge();
+      renderPagesGallery();
+      renderOverlay();
+    });
+    window.KidSound.clear();
+  }
+
+  // ---------------- UNDO / REDO ----------------
+  function resetHistoryWithCurrent() {
+    state.undoStack = [snapshotCanvas()];
+    state.redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function pushHistory() {
+    const snap = snapshotCanvas();
+    const top = state.undoStack[state.undoStack.length - 1];
+    if (top === snap) return;
+    state.undoStack.push(snap);
+    if (state.undoStack.length > MAX_HISTORY) {
+      state.undoStack.shift();
+    }
+    state.redoStack = [];
+    syncCurrentPageData();
+    updateHistoryButtons();
+  }
+
+  function updateHistoryButtons() {
+    const hasPendingItem = Boolean(state.activeItem);
+    btnUndo.disabled = state.undoStack.length <= 1 && !hasPendingItem;
+    btnRedo.disabled = state.redoStack.length === 0;
+  }
+
+  function undo() {
+    if (state.activeItem) {
+      // First undo removes the floating shape cleanly!
+      state.activeItem = null;
+      updateHistoryButtons();
+      updateUI();
+      renderOverlay();
+      window.KidSound.undo();
+      return;
+    }
+    if (state.undoStack.length <= 1) return;
+    const current = state.undoStack.pop();
+    state.redoStack.push(current);
+    const prev = state.undoStack[state.undoStack.length - 1];
+    drawImageToCanvas(prev, () => {
+      syncCurrentPageData();
+      updateHistoryButtons();
+      renderOverlay();
+    });
+    window.KidSound.undo();
+  }
+
+  function redo() {
+    if (state.redoStack.length === 0) return;
+    commitActiveItem(false);
+    const next = state.redoStack.pop();
+    state.undoStack.push(next);
+    drawImageToCanvas(next, () => {
+      syncCurrentPageData();
+      updateHistoryButtons();
+      renderOverlay();
+    });
+    window.KidSound.pop();
+  }
+
+  // ---------------- DRAWING PRIMITIVES ----------------
+  function drawBrushSegment(x1, y1, x2, y2, tool, color, sizeKey) {
+    const sz = SIZES[sizeKey];
+    paintCtx.save();
+    paintCtx.lineCap = 'round';
+    paintCtx.lineJoin = 'round';
+
+    if (tool === 'eraser') {
+      paintCtx.strokeStyle = currentPage()?.bgColor || '#FFFFFF';
+      paintCtx.lineWidth = sz.eraser;
+      paintCtx.beginPath();
+      paintCtx.moveTo(x1, y1);
+      paintCtx.lineTo(x2, y2);
+      paintCtx.stroke();
+    } else if (tool === 'brush') {
+      paintCtx.strokeStyle = color;
+      paintCtx.lineWidth = sz.brush;
+      paintCtx.beginPath();
+      paintCtx.moveTo(x1, y1);
+      paintCtx.lineTo(x2, y2);
+      paintCtx.stroke();
+    } else if (tool === 'crayon') {
+      // Soft textured wax crayon using layered grainy dabs
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const steps = Math.max(1, Math.ceil(dist / 3));
+      const r = sz.crayon / 2;
+      paintCtx.fillStyle = color;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const cx = x1 + (x2 - x1) * t;
+        const cy = y1 + (y2 - y1) * t;
+        paintCtx.globalAlpha = 0.28;
+        paintCtx.beginPath();
+        paintCtx.arc(cx, cy, r, 0, Math.PI * 2);
+        paintCtx.fill();
+        paintCtx.globalAlpha = 0.55;
+        for (let g = 0; g < 6; g++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.random() * r * 0.92;
+          const dotSize = 1.6 + Math.random() * 2.4;
+          paintCtx.fillRect(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, dotSize, dotSize);
+        }
+      }
+    } else if (tool === 'spray') {
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const steps = Math.max(1, Math.ceil(dist / 10));
+      const radius = sz.spray / 2;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const cx = x1 + (x2 - x1) * t;
+        const cy = y1 + (y2 - y1) * t;
+        const c = state.isRainbow ? getStrokeColor(true) : color;
+        paintCtx.fillStyle = c;
+        for (let d = 0; d < 14; d++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.sqrt(Math.random()) * radius;
+          const px = cx + Math.cos(ang) * rad;
+          const py = cy + Math.sin(ang) * rad;
+          if (d % 5 === 0) {
+            // Tiny twinkling star dot
+            paintCtx.globalAlpha = 0.9;
+            paintCtx.beginPath();
+            paintCtx.arc(px, py, 3.2 + Math.random() * 2.2, 0, Math.PI * 2);
+            paintCtx.fill();
+          } else {
+            paintCtx.globalAlpha = 0.45 + Math.random() * 0.4;
+            paintCtx.beginPath();
+            paintCtx.arc(px, py, 1.5 + Math.random() * 2.2, 0, Math.PI * 2);
+            paintCtx.fill();
+          }
+        }
+      }
+    }
+
+    paintCtx.restore();
+  }
+
+  function stampDot(x, y) {
+    const color = getStrokeColor(true);
+    drawBrushSegment(x, y, x + 0.1, y + 0.1, state.tool, color, state.sizeKey);
+    pushHistory();
+    if (state.tool === 'spray') window.KidSound.sparkle();
+    else window.KidSound.pop();
+  }
+
+  // Fast scanline flood fill with color tolerance
+  function floodFillAt(startX, startY, fillHex) {
+    const x0 = clamp(Math.floor(startX), 0, CANVAS_W - 1);
+    const y0 = clamp(Math.floor(startY), 0, CANVAS_H - 1);
+    const imgData = paintCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+    const data = imgData.data;
+
+    const startIdx = (y0 * CANVAS_W + x0) * 4;
+    const sr = data[startIdx];
+    const sg = data[startIdx + 1];
+    const sb = data[startIdx + 2];
+    const sa = data[startIdx + 3];
+
+    const [fr, fg, fb, fa] = hexToRgba(fillHex);
+    const tolerance = 32;
+
+    if (
+      Math.abs(sr - fr) <= 6 &&
+      Math.abs(sg - fg) <= 6 &&
+      Math.abs(sb - fb) <= 6 &&
+      Math.abs(sa - fa) <= 6
+    ) {
+      return;
+    }
+
+    function matches(idx) {
+      return (
+        Math.abs(data[idx] - sr) <= tolerance &&
+        Math.abs(data[idx + 1] - sg) <= tolerance &&
+        Math.abs(data[idx + 2] - sb) <= tolerance &&
+        Math.abs(data[idx + 3] - sa) <= tolerance
+      );
+    }
+
+    const visited = new Uint8Array(CANVAS_W * CANVAS_H);
+    const stack = [[x0, y0]];
+
+    while (stack.length > 0) {
+      const [cx, cy] = stack.pop();
+      let left = cx;
+      while (left >= 0 && !visited[cy * CANVAS_W + left] && matches((cy * CANVAS_W + left) * 4)) {
+        left--;
+      }
+      left++;
+      let right = cx;
+      while (right < CANVAS_W && !visited[cy * CANVAS_W + right] && matches((cy * CANVAS_W + right) * 4)) {
+        right++;
+      }
+      right--;
+
+      for (let x = left; x <= right; x++) {
+        const pos = cy * CANVAS_W + x;
+        visited[pos] = 1;
+        const pIdx = pos * 4;
+        data[pIdx] = fr;
+        data[pIdx + 1] = fg;
+        data[pIdx + 2] = fb;
+        data[pIdx + 3] = fa;
+
+        if (cy > 0 && !visited[(cy - 1) * CANVAS_W + x] && matches(((cy - 1) * CANVAS_W + x) * 4)) {
+          stack.push([x, cy - 1]);
+        }
+        if (cy < CANVAS_H - 1 && !visited[(cy + 1) * CANVAS_W + x] && matches(((cy + 1) * CANVAS_W + x) * 4)) {
+          stack.push([x, cy + 1]);
+        }
+      }
+    }
+
+    paintCtx.putImageData(imgData, 0, 0);
+    pushHistory();
+    window.KidSound.fill();
+  }
+
+  // ---------------- ACTIVE ITEM (FLOATING SHAPE / STICKER) ----------------
+  function drawItemToContext(ctx, item) {
+    if (item.type === 'shape') {
+      window.KidArt.drawShape(ctx, item.id, item.x, item.y, item.size, item.color, item.filled, item.rotation);
+    } else if (item.type === 'sticker') {
+      window.KidArt.drawSticker(ctx, item.id, item.x, item.y, item.size, item.color, item.rotation);
+    }
+  }
+
+  function createActiveItem(type, id, x, y, sizeOverride = null) {
+    commitActiveItem(true);
+    const size = sizeOverride || SIZES[state.sizeKey].item;
+    const item = {
+      type,
+      id,
+      x: clamp(x, 40, CANVAS_W - 40),
+      y: clamp(y, 40, CANVAS_H - 40),
+      size: clamp(size, 40, 480),
+      color: getStrokeColor(true),
+      filled: state.shapeFilled,
+      rotation: 0,
+    };
+    state.activeItem = item;
+    state.buddy = { x: item.x, y: item.y };
+    updateUI();
+    updateHistoryButtons();
+    renderOverlay();
+    window.KidSound.stamp();
+  }
+
+  function commitActiveItem(saveUndo = true) {
+    if (!state.activeItem) return;
+    drawItemToContext(paintCtx, state.activeItem);
+    state.activeItem = null;
+    if (saveUndo) {
+      pushHistory();
+    }
+    updateUI();
+    updateHistoryButtons();
+    renderOverlay();
+  }
+
+  function hitTestActiveItem(pt) {
+    if (!state.activeItem) return false;
+    const item = state.activeItem;
+    const half = Math.max(44, item.size * 0.62);
+    return Math.abs(pt.x - item.x) <= half && Math.abs(pt.y - item.y) <= half;
+  }
+
+  // ---------------- OVERLAY RENDER (Buddy cursor + active item selection) ----------------
+  function renderOverlay() {
+    overlayCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // Draw active floating shape or sticker with soft highlight ring
+    if (state.activeItem) {
+      const item = state.activeItem;
+      drawItemToContext(overlayCtx, item);
+
+      const boxR = Math.max(38, item.size * 0.56);
+      overlayCtx.save();
+      overlayCtx.translate(item.x, item.y);
+      overlayCtx.strokeStyle = '#2563EB';
+      overlayCtx.lineWidth = 4;
+      overlayCtx.setLineDash([10, 8]);
+      overlayCtx.strokeRect(-boxR, -boxR, boxR * 2, boxR * 2);
+      overlayCtx.setLineDash([]);
+      // Friendly corner dots
+      overlayCtx.fillStyle = '#FFFFFF';
+      [[-boxR, -boxR], [boxR, -boxR], [-boxR, boxR], [boxR, boxR]].forEach(([cx, cy]) => {
+        overlayCtx.beginPath();
+        overlayCtx.arc(cx, cy, 8, 0, Math.PI * 2);
+        overlayCtx.fill();
+        overlayCtx.stroke();
+      });
+      overlayCtx.restore();
+    } else if (state.easyMode || state.stickyDown) {
+      // Draw cheerful Paint Buddy target cursor
+      const { x, y } = state.buddy;
+      const toolSize =
+        state.tool === 'shape' || state.tool === 'sticker'
+          ? 28
+          : Math.max(14, (SIZES[state.sizeKey][state.tool] || 22) / 2 + 6);
+
+      overlayCtx.save();
+      overlayCtx.translate(x, y);
+
+      // Soft outer glow
+      overlayCtx.beginPath();
+      overlayCtx.arc(0, 0, toolSize + 8, 0, Math.PI * 2);
+      overlayCtx.strokeStyle = state.stickyDown ? 'rgba(147, 51, 234, 0.85)' : 'rgba(236, 72, 153, 0.78)';
+      overlayCtx.lineWidth = 4;
+      overlayCtx.setLineDash([8, 6]);
+      overlayCtx.stroke();
+      overlayCtx.setLineDash([]);
+
+      // Inner dot showing selected color
+      overlayCtx.beginPath();
+      overlayCtx.arc(0, 0, Math.min(14, Math.max(7, toolSize * 0.4)), 0, Math.PI * 2);
+      overlayCtx.fillStyle = state.tool === 'eraser' ? '#FFFFFF' : state.isRainbow ? '#A855F7' : state.color;
+      overlayCtx.fill();
+      overlayCtx.lineWidth = 3;
+      overlayCtx.strokeStyle = '#1F2937';
+      overlayCtx.stroke();
+
+      // Tiny crosshair ticks so target spot is unmistakable
+      const tick = toolSize + 18;
+      overlayCtx.strokeStyle = state.stickyDown ? '#7E22CE' : '#DB2777';
+      overlayCtx.lineWidth = 3;
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(-tick, 0); overlayCtx.lineTo(-toolSize - 2, 0);
+      overlayCtx.moveTo(toolSize + 2, 0); overlayCtx.lineTo(tick, 0);
+      overlayCtx.moveTo(0, -tick); overlayCtx.lineTo(0, -toolSize - 2);
+      overlayCtx.moveTo(0, toolSize + 2); overlayCtx.lineTo(0, tick);
+      overlayCtx.stroke();
+
+      overlayCtx.restore();
+    }
+
+    // Show/hide floating mini action bar
+    if (state.activeItem) {
+      activeItemBar.classList.remove('hidden');
+    } else {
+      activeItemBar.classList.add('hidden');
+    }
+  }
+
+  // ---------------- POINTER EVENTS ----------------
+  function getCanvasPoint(e) {
+    const rect = paintCanvas.getBoundingClientRect();
+    return {
+      x: clamp(((e.clientX - rect.left) / rect.width) * CANVAS_W, 0, CANVAS_W),
+      y: clamp(((e.clientY - rect.top) / rect.height) * CANVAS_H, 0, CANVAS_H),
+    };
+  }
+
+  paintCanvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    paintCanvas.setPointerCapture(e.pointerId);
+    const pt = getCanvasPoint(e);
+    state.buddy = { x: pt.x, y: pt.y };
+    state.hasMoved = false;
+
+    // Fill bucket is always a single tap
+    if (state.tool === 'fill') {
+      commitActiveItem(true);
+      floodFillAt(pt.x, pt.y, getStrokeColor(true));
+      renderOverlay();
+      return;
+    }
+
+    // Shapes & Stickers: tap to place OR grab existing active item
+    if (state.tool === 'shape' || state.tool === 'sticker') {
+      if (hitTestActiveItem(pt)) {
+        state.isDrawing = true;
+        state.dragMode = 'move-item';
+        state.itemDragOffset = { x: pt.x - state.activeItem.x, y: pt.y - state.activeItem.y };
+        return;
+      }
+      // Single click places a crisp shape/sticker immediately (no dragging needed!),
+      // and if they DO drag, it smoothly grows the shape!
+      const id = state.tool === 'shape' ? state.shapeId : state.stickerId;
+      createActiveItem(state.tool, id, pt.x, pt.y);
+      state.isDrawing = true;
+      state.dragMode = 'place-item';
+      state.dragStart = pt;
+      return;
+    }
+
+    // Sticky "No-Hold" brush mode: tap once to put brush down, move without holding, tap again to lift!
+    if (state.stickyBrush) {
+      if (state.stickyDown) {
+        state.stickyDown = false;
+        state.lastPt = null;
+        pushHistory();
+        updateUI();
+        renderOverlay();
+      } else {
+        commitActiveItem(true);
+        state.stickyDown = true;
+        state.lastPt = pt;
+        const c = getStrokeColor(true);
+        drawBrushSegment(pt.x, pt.y, pt.x + 0.1, pt.y + 0.1, state.tool, c, state.sizeKey);
+        window.KidSound.pop();
+        updateUI();
+        renderOverlay();
+      }
+      return;
+    }
+
+    // Normal freehand draw (click & drag OR single tap dot)
+    commitActiveItem(true);
+    state.isDrawing = true;
+    state.dragMode = 'draw';
+    state.lastPt = pt;
+    const c = getStrokeColor(true);
+    drawBrushSegment(pt.x, pt.y, pt.x + 0.1, pt.y + 0.1, state.tool, c, state.sizeKey);
+    renderOverlay();
+  });
+
+  paintCanvas.addEventListener('pointermove', (e) => {
+    const pt = getCanvasPoint(e);
+
+    // Sticky brush: moves smoothly with NO button held!
+    if (state.stickyBrush && state.stickyDown && !['fill', 'shape', 'sticker'].includes(state.tool)) {
+      const from = state.lastPt || pt;
+      const c = getStrokeColor(true);
+      drawBrushSegment(from.x, from.y, pt.x, pt.y, state.tool, c, state.sizeKey);
+      state.lastPt = pt;
+      state.buddy = { x: pt.x, y: pt.y };
+      renderOverlay();
+      return;
+    }
+
+    if (!state.isDrawing) {
+      if (state.easyMode && !state.activeItem) {
+        // Gentle hover update disabled so arrows keep buddy steady unless dragging/tapping
+      }
+      return;
+    }
+
+    state.hasMoved = true;
+
+    if (state.dragMode === 'draw') {
+      const from = state.lastPt || pt;
+      const c = getStrokeColor(true);
+      drawBrushSegment(from.x, from.y, pt.x, pt.y, state.tool, c, state.sizeKey);
+      state.lastPt = pt;
+      state.buddy = { x: pt.x, y: pt.y };
+      renderOverlay();
+    } else if (state.dragMode === 'move-item' && state.activeItem) {
+      state.activeItem.x = clamp(pt.x - state.itemDragOffset.x, 30, CANVAS_W - 30);
+      state.activeItem.y = clamp(pt.y - state.itemDragOffset.y, 30, CANVAS_H - 30);
+      state.buddy = { x: state.activeItem.x, y: state.activeItem.y };
+      renderOverlay();
+    } else if (state.dragMode === 'place-item' && state.activeItem && state.dragStart) {
+      const dist = Math.hypot(pt.x - state.dragStart.x, pt.y - state.dragStart.y);
+      if (dist > 28) {
+        state.activeItem.size = clamp(dist * 2, 48, 460);
+        renderOverlay();
+      }
+    }
+  });
+
+  function endPointerStroke() {
+    if (!state.isDrawing) return;
+    if (state.dragMode === 'draw') {
+      pushHistory();
+      if (!state.hasMoved) {
+        if (state.tool === 'spray') window.KidSound.sparkle();
+        else window.KidSound.pop();
+      }
+    }
+    state.isDrawing = false;
+    state.dragMode = null;
+    state.lastPt = null;
+    state.dragStart = null;
+    renderOverlay();
+  }
+
+  paintCanvas.addEventListener('pointerup', endPointerStroke);
+  paintCanvas.addEventListener('pointercancel', endPointerStroke);
+
+  // ---------------- EASY BUTTON ACTIONS ----------------
+  function performMainEasyAction() {
+    if (state.activeItem) {
+      commitActiveItem(true);
+      window.KidSound.stamp();
+      return;
+    }
+    const { x, y } = state.buddy;
+    if (state.tool === 'shape') {
+      createActiveItem('shape', state.shapeId, x, y);
+    } else if (state.tool === 'sticker') {
+      createActiveItem('sticker', state.stickerId, x, y);
+    } else if (state.tool === 'fill') {
+      floodFillAt(x, y, getStrokeColor(true));
+    } else {
+      stampDot(x, y);
+    }
+    renderOverlay();
+  }
+
+  function nudgeByDirection(dir, multiplier = 1) {
+    const step = (state.activeItem ? 32 : SIZES[state.sizeKey].step) * multiplier;
+    let dx = 0;
+    let dy = 0;
+    if (dir === 'up') dy = -step;
+    if (dir === 'down') dy = step;
+    if (dir === 'left') dx = -step;
+    if (dir === 'right') dx = step;
+
+    if (state.activeItem) {
+      state.activeItem.x = clamp(state.activeItem.x + dx, 30, CANVAS_W - 30);
+      state.activeItem.y = clamp(state.activeItem.y + dy, 30, CANVAS_H - 30);
+      state.buddy = { x: state.activeItem.x, y: state.activeItem.y };
+      renderOverlay();
+      return;
+    }
+
+    const oldX = state.buddy.x;
+    const oldY = state.buddy.y;
+    const newX = clamp(oldX + dx, 24, CANVAS_W - 24);
+    const newY = clamp(oldY + dy, 24, CANVAS_H - 24);
+    state.buddy = { x: newX, y: newY };
+
+    const paintable = ['brush', 'crayon', 'spray', 'eraser'].includes(state.tool);
+    if (paintable && state.arrowPaint) {
+      const c = getStrokeColor(true);
+      drawBrushSegment(oldX, oldY, newX, newY, state.tool, c, state.sizeKey);
+      state.dirtyHistory = true;
+    }
+    renderOverlay();
+  }
+
+  function finishArrowPaintHistory() {
+    if (state.dirtyHistory) {
+      state.dirtyHistory = false;
+      pushHistory();
+    }
+  }
+
+  function jumpToSpot(spotIdx) {
+    const spot = QUICK_SPOTS[spotIdx];
+    if (!spot) return;
+
+    if (state.activeItem) {
+      state.activeItem.x = spot.x;
+      state.activeItem.y = spot.y;
+      state.buddy = { x: spot.x, y: spot.y };
+      renderOverlay();
+      window.KidSound.pop();
+      return;
+    }
+
+    state.buddy = { x: spot.x, y: spot.y };
+
+    if (state.tool === 'shape') {
+      createActiveItem('shape', state.shapeId, spot.x, spot.y);
+    } else if (state.tool === 'sticker') {
+      createActiveItem('sticker', state.stickerId, spot.x, spot.y);
+    } else if (state.tool === 'fill') {
+      floodFillAt(spot.x, spot.y, getStrokeColor(true));
+    } else if (state.arrowPaint && state.tool !== 'eraser') {
+      stampDot(spot.x, spot.y);
+    } else {
+      window.KidSound.click();
+    }
+    renderOverlay();
+  }
+
+  // Fun One-Tap Magic Buttons!
+  function magicWave() {
+    commitActiveItem(true);
+    const startX = clamp(state.buddy.x - 190, 60, CANVAS_W - 420);
+    const baseY = clamp(state.buddy.y, 110, CANVAS_H - 110);
+    const tool = ['shape', 'sticker', 'fill'].includes(state.tool) ? 'brush' : state.tool;
+    let prevX = startX;
+    let prevY = baseY;
+    for (let i = 1; i <= 48; i++) {
+      const t = i / 48;
+      const nx = startX + t * 380;
+      const ny = baseY + Math.sin(t * Math.PI * 4) * 58;
+      const c = getStrokeColor(true);
+      drawBrushSegment(prevX, prevY, nx, ny, tool, c, state.sizeKey);
+      prevX = nx;
+      prevY = ny;
+    }
+    state.buddy = { x: prevX, y: prevY };
+    pushHistory();
+    renderOverlay();
+    window.KidSound.sparkle();
+  }
+
+  function magicSwirl() {
+    commitActiveItem(true);
+    const cx = state.buddy.x;
+    const cy = state.buddy.y;
+    const tool = ['shape', 'sticker', 'fill'].includes(state.tool) ? 'brush' : state.tool;
+    let prevX = cx;
+    let prevY = cy;
+    for (let i = 1; i <= 70; i++) {
+      const t = i / 70;
+      const ang = t * Math.PI * 5;
+      const rad = t * 135;
+      const nx = clamp(cx + Math.cos(ang) * rad, 25, CANVAS_W - 25);
+      const ny = clamp(cy + Math.sin(ang) * rad, 25, CANVAS_H - 25);
+      const c = getStrokeColor(true);
+      drawBrushSegment(prevX, prevY, nx, ny, tool, c, state.sizeKey);
+      prevX = nx;
+      prevY = ny;
+    }
+    pushHistory();
+    renderOverlay();
+    window.KidSound.sparkle();
+  }
+
+  function magicSplash() {
+    commitActiveItem(true);
+    const cx = state.buddy.x;
+    const cy = state.buddy.y;
+    paintCtx.save();
+    for (let i = 0; i < 24; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 16 + Math.random() * 190;
+      const rad = 8 + Math.random() * 28;
+      paintCtx.fillStyle = state.isRainbow ? hslToHex(Math.random() * 360, 90, 56) : getStrokeColor(false);
+      paintCtx.globalAlpha = 0.72 + Math.random() * 0.28;
+      paintCtx.beginPath();
+      paintCtx.arc(clamp(cx + Math.cos(ang) * dist, 12, CANVAS_W - 12), clamp(cy + Math.sin(ang) * dist, 12, CANVAS_H - 12), rad, 0, Math.PI * 2);
+      paintCtx.fill();
+    }
+    paintCtx.restore();
+    pushHistory();
+    renderOverlay();
+    window.KidSound.sparkle();
+  }
+
+  function magicPaintWholePage() {
+    commitActiveItem(true);
+    const bg = getStrokeColor(false);
+    paintCtx.fillStyle = bg;
+    paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    if (currentPage()) {
+      currentPage().bgColor = bg;
+    }
+    pushHistory();
+    renderOverlay();
+    window.KidSound.fill();
+  }
+
+  // ---------------- UI BUILDING ----------------
+  function buildColorPalette() {
+    colorPaletteEl.innerHTML = '';
+    window.KidArt.COLORS.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'color-swatch';
+      btn.dataset.color = c.value;
+      btn.title = c.label;
+      btn.setAttribute('aria-label', c.label);
+      if (c.value === 'rainbow') {
+        btn.classList.add('swatch-rainbow');
+      } else {
+        btn.style.background = c.value;
+        if (c.id === 'white') btn.classList.add('swatch-white');
+      }
+      btn.addEventListener('click', () => {
+        if (c.value === 'rainbow') {
+          state.isRainbow = true;
+        } else {
+          state.isRainbow = false;
+          state.color = c.value;
+          customColorInput.value = c.value;
+        }
+        // Recolor floating shape immediately for instant joy!
+        if (state.activeItem) {
+          state.activeItem.color = getStrokeColor(true);
+          renderOverlay();
+        }
+        if (state.tool === 'eraser') {
+          setTool('brush');
+        } else {
+          updateUI();
+        }
+        window.KidSound.click();
+      });
+      colorPaletteEl.appendChild(btn);
+    });
+  }
+
+  function buildContextTray() {
+    contextTray.innerHTML = '';
+    if (state.tool === 'shape') {
+      contextTray.classList.remove('hidden');
+      window.KidArt.SHAPES.forEach((s) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'context-item-btn';
+        if (state.shapeId === s.id) btn.classList.add('is-active');
+        const icon = window.KidArt.makeIconCanvas((ctx, w, h) => {
+          window.KidArt.drawShape(ctx, s.id, w / 2, h / 2, 32, state.isRainbow ? '#EC4899' : state.color, state.shapeFilled, 0);
+        }, 48, 36);
+        const lbl = document.createElement('span');
+        lbl.textContent = s.label;
+        btn.appendChild(icon);
+        btn.appendChild(lbl);
+        btn.addEventListener('click', () => {
+          state.shapeId = s.id;
+          // If a shape is already active and kid picks another shape, swap it right away!
+          if (state.activeItem && state.activeItem.type === 'shape') {
+            state.activeItem.id = s.id;
+            renderOverlay();
+          }
+          buildContextTray();
+          updateUI();
+          window.KidSound.click();
+        });
+        contextTray.appendChild(btn);
+      });
+    } else if (state.tool === 'sticker') {
+      contextTray.classList.remove('hidden');
+      window.KidArt.STICKERS.forEach((st) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'context-item-btn';
+        if (state.stickerId === st.id) btn.classList.add('is-active');
+        const icon = window.KidArt.makeIconCanvas((ctx, w, h) => {
+          window.KidArt.drawSticker(ctx, st.id, w / 2, h / 2, 34, state.color, 0);
+        }, 48, 36);
+        const lbl = document.createElement('span');
+        lbl.textContent = st.label;
+        btn.appendChild(icon);
+        btn.appendChild(lbl);
+        btn.addEventListener('click', () => {
+          state.stickerId = st.id;
+          if (state.activeItem && state.activeItem.type === 'sticker') {
+            state.activeItem.id = st.id;
+            renderOverlay();
+          }
+          buildContextTray();
+          updateUI();
+          window.KidSound.click();
+        });
+        contextTray.appendChild(btn);
+      });
+    } else {
+      contextTray.classList.add('hidden');
+    }
+  }
+
+  function buildNewPageModal() {
+    const paperGrid = document.getElementById('paper-color-grid');
+    paperGrid.innerHTML = '';
+    window.KidArt.PAPERS.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'starter-tile';
+      const preview = document.createElement('span');
+      preview.className = 'starter-preview';
+      preview.style.background = p.color;
+      const lbl = document.createElement('span');
+      lbl.textContent = p.label;
+      btn.appendChild(preview);
+      btn.appendChild(lbl);
+      btn.addEventListener('click', () => {
+        createNewPage({ name: p.label, bgColor: p.color });
+        closeAllModals();
+      });
+      paperGrid.appendChild(btn);
+    });
+
+    const coloringGrid = document.getElementById('coloring-grid');
+    coloringGrid.innerHTML = '';
+    window.KidArt.COLORING_PAGES.forEach((cp) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'starter-tile';
+      const preview = window.KidArt.makeIconCanvas((ctx, w, h) => {
+        window.KidArt.drawColoringPage(ctx, cp.id, w, h);
+      }, 180, 120);
+      preview.className = 'starter-preview';
+      const lbl = document.createElement('span');
+      lbl.textContent = cp.label;
+      btn.appendChild(preview);
+      btn.appendChild(lbl);
+      btn.addEventListener('click', () => {
+        createNewPage({ name: cp.label, coloringId: cp.id });
+        closeAllModals();
+      });
+      coloringGrid.appendChild(btn);
+    });
+  }
+
+  function renderPagesGallery() {
+    if (currentPage()) {
+      currentPage().dataUrl = snapshotCanvas();
+    }
+    pagesGallery.innerHTML = '';
+    state.pages.forEach((p, idx) => {
+      const card = document.createElement('div');
+      card.className = 'page-card';
+      if (idx === state.currentPageIndex) card.classList.add('is-current');
+
+      const thumbBtn = document.createElement('button');
+      thumbBtn.type = 'button';
+      thumbBtn.className = 'page-thumb-btn';
+      thumbBtn.title = `Open ${p.name}`;
+      const img = document.createElement('img');
+      img.src = p.dataUrl;
+      img.alt = p.name;
+      thumbBtn.appendChild(img);
+      thumbBtn.addEventListener('click', () => {
+        switchToPage(idx);
+        closeAllModals();
+      });
+
+      const footer = document.createElement('div');
+      footer.className = 'page-card-footer';
+      const name = document.createElement('span');
+      name.className = 'page-card-name';
+      name.textContent = idx === state.currentPageIndex ? `★ ${p.name}` : p.name;
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'page-del-btn';
+      del.textContent = state.pages.length > 1 ? 'Delete' : 'Clear';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deletePage(idx);
+      });
+
+      footer.appendChild(name);
+      footer.appendChild(del);
+      card.appendChild(thumbBtn);
+      card.appendChild(footer);
+      pagesGallery.appendChild(card);
+    });
+  }
+
+  function setTool(tool) {
+    if (state.tool !== tool) {
+      commitActiveItem(true);
+    }
+    state.tool = tool;
+    state.stickyDown = false;
+    buildContextTray();
+    updateUI();
+    renderOverlay();
+    window.KidSound.click();
+  }
+
+  function updateUI() {
+    // Active tool button
+    document.querySelectorAll('.tool-btn[data-tool]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.tool === state.tool);
+    });
+
+    // No-Hold sticky button
+    btnSticky.classList.toggle('is-active', state.stickyBrush);
+    btnSticky.setAttribute('aria-pressed', String(state.stickyBrush));
+
+    // Size buttons
+    document.querySelectorAll('.size-btn').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.size === state.sizeKey);
+    });
+
+    // Color swatches
+    document.querySelectorAll('.color-swatch').forEach((sw) => {
+      const match = state.isRainbow ? sw.dataset.color === 'rainbow' : sw.dataset.color.toLowerCase() === state.color.toLowerCase();
+      sw.classList.toggle('is-active', match);
+    });
+
+    // Easy Mode toggle & panel visibility
+    btnEasyMode.classList.toggle('is-on', state.easyMode);
+    btnEasyMode.setAttribute('aria-pressed', String(state.easyMode));
+    btnEasyMode.querySelector('.toggle-text').innerHTML = `Easy Buttons: <strong>${state.easyMode ? 'ON' : 'OFF'}</strong>`;
+    easyPad.classList.toggle('hidden', !state.easyMode);
+
+    // Sound toggle
+    window.KidSound.setEnabled(state.soundOn);
+    btnSound.classList.toggle('is-on', state.soundOn);
+    btnSound.setAttribute('aria-pressed', String(state.soundOn));
+
+    // Canvas cursor
+    canvasStage.classList.remove('cursor-cross', 'cursor-pointer', 'cursor-move');
+    if (state.tool === 'fill') canvasStage.classList.add('cursor-pointer');
+    else if (state.activeItem) canvasStage.classList.add('cursor-move');
+    else canvasStage.classList.add('cursor-cross');
+
+    // Update Easy Pad contextual controls
+    const isItemTool = state.tool === 'shape' || state.tool === 'sticker';
+    itemControlsCard.classList.toggle('hidden', !(isItemTool || state.activeItem));
+    easyFillStyle.textContent = state.shapeFilled ? 'Filled ■' : 'Outline □';
+    easyFillStyle.classList.toggle('hidden', state.tool === 'sticker' || (state.activeItem && state.activeItem.type === 'sticker'));
+
+    if (state.activeItem) {
+      easyMainIcon.textContent = '✓';
+      easyMainLabel.textContent = 'Keep Shape!';
+      easyPadSub.textContent = 'Move, resize, or tap a color!';
+      dpadLabel.textContent = 'Move Shape';
+      spotLabel.textContent = 'Move to Spot';
+      hintText.textContent = 'Tap arrows to move, tap any color to change it, or press ✓ Keep!';
+    } else if (state.tool === 'shape') {
+      easyMainIcon.textContent = '＋';
+      easyMainLabel.textContent = 'Add Shape!';
+      easyPadSub.textContent = 'One click drops a shape!';
+      dpadLabel.textContent = 'Move Spot';
+      spotLabel.textContent = 'Stamp at Spot';
+      hintText.textContent = 'Pick a shape below, then tap the page OR press Add Shape!';
+    } else if (state.tool === 'sticker') {
+      easyMainIcon.textContent = '★';
+      easyMainLabel.textContent = 'Add Stamp!';
+      easyPadSub.textContent = 'One click drops a stamp!';
+      dpadLabel.textContent = 'Move Spot';
+      spotLabel.textContent = 'Stamp at Spot';
+      hintText.textContent = 'Pick a stamp below, then tap the page OR press Add Stamp!';
+    } else if (state.tool === 'fill') {
+      easyMainIcon.textContent = '▣';
+      easyMainLabel.textContent = 'Fill Here!';
+      easyPadSub.textContent = 'Tap inside any shape!';
+      dpadLabel.textContent = 'Move Spot';
+      spotLabel.textContent = 'Fill at Spot';
+      hintText.textContent = 'Tap inside any space to color it all at once!';
+    } else if (state.tool === 'eraser') {
+      easyMainIcon.textContent = '◯';
+      easyMainLabel.textContent = 'Erase Spot!';
+      easyPadSub.textContent = 'Use arrows to erase!';
+      dpadLabel.textContent = 'Move & Erase';
+      spotLabel.textContent = 'Jump to Spot';
+      hintText.textContent = state.stickyBrush ? 'No-Hold ON: Tap once to start erasing, tap again to stop!' : 'Tap arrows or drag to erase mistakes!';
+    } else if (state.tool === 'spray') {
+      easyMainIcon.textContent = '✦';
+      easyMainLabel.textContent = 'Sparkle!';
+      easyPadSub.textContent = 'Tap for confetti sparkles!';
+      dpadLabel.textContent = 'Move & Spray';
+      spotLabel.textContent = 'Sparkle Spot';
+      hintText.textContent = state.stickyBrush ? 'No-Hold ON: Tap once to start, move mouse, tap to stop!' : 'Tap arrows or the page for sparkly paint!';
+    } else {
+      easyMainIcon.textContent = '●';
+      easyMainLabel.textContent = state.tool === 'crayon' ? 'Crayon Dab!' : 'Paint Dot!';
+      easyPadSub.textContent = 'No dragging needed!';
+      dpadLabel.textContent = 'Move & Paint';
+      spotLabel.textContent = 'Dot at Spot';
+      hintText.textContent = state.stickyBrush
+        ? (state.stickyDown ? 'Brush is DOWN — move around to paint, tap again to lift!' : 'No-Hold ON: Click ONCE to start painting (no holding!).')
+        : 'Tap to paint, or use the big Easy Buttons on the right!';
+    }
+  }
+
+  // ---------------- MODALS ----------------
+  function openModal(el) {
+    closeAllModals();
+    el.classList.remove('hidden');
+  }
+
+  function closeAllModals() {
+    modalNewPage.classList.add('hidden');
+    modalPages.classList.add('hidden');
+    modalClear.classList.add('hidden');
+  }
+
+  // ---------------- EVENT WIRING ----------------
+  function wireEvents() {
+    // Tool buttons
+    document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
+      btn.addEventListener('click', () => setTool(btn.dataset.tool));
+    });
+
+    // No-Hold sticky brush toggle
+    btnSticky.addEventListener('click', () => {
+      state.stickyBrush = !state.stickyBrush;
+      state.stickyDown = false;
+      state.lastPt = null;
+      if (state.stickyBrush && ['shape', 'sticker', 'fill'].includes(state.tool)) {
+        state.tool = 'brush';
+        buildContextTray();
+      }
+      updateUI();
+      renderOverlay();
+      window.KidSound.pop();
+    });
+
+    // Size buttons
+    document.querySelectorAll('.size-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.sizeKey = btn.dataset.size;
+        if (state.activeItem) {
+          state.activeItem.size = SIZES[state.sizeKey].item;
+          renderOverlay();
+        }
+        updateUI();
+        window.KidSound.click();
+      });
+    });
+
+    // Custom color picker
+    customColorInput.addEventListener('input', (e) => {
+      state.isRainbow = false;
+      state.color = e.target.value;
+      if (state.activeItem) {
+        state.activeItem.color = state.color;
+        renderOverlay();
+      }
+      if (state.tool === 'eraser') state.tool = 'brush';
+      updateUI();
+    });
+
+    // Top bar
+    btnNewPage.addEventListener('click', () => {
+      openModal(modalNewPage);
+      window.KidSound.click();
+    });
+    document.getElementById('close-new-page').addEventListener('click', closeAllModals);
+    document.getElementById('btn-quick-blank').addEventListener('click', () => {
+      createNewPage({ name: `Page ${state.pages.length + 1}`, bgColor: '#FFFFFF' });
+      closeAllModals();
+    });
+
+    btnPages.addEventListener('click', () => {
+      renderPagesGallery();
+      openModal(modalPages);
+      window.KidSound.click();
+    });
+    document.getElementById('close-pages').addEventListener('click', closeAllModals);
+    document.getElementById('btn-pages-new').addEventListener('click', () => {
+      openModal(modalNewPage);
+    });
+
+    btnUndo.addEventListener('click', undo);
+    btnRedo.addEventListener('click', redo);
+
+    btnClear.addEventListener('click', () => {
+      openModal(modalClear);
+      window.KidSound.click();
+    });
+    document.getElementById('btn-clear-cancel').addEventListener('click', closeAllModals);
+    document.getElementById('btn-clear-confirm').addEventListener('click', () => {
+      state.activeItem = null;
+      paintCtx.fillStyle = currentPage()?.bgColor || '#FFFFFF';
+      paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      pushHistory();
+      closeAllModals();
+      updateUI();
+      renderOverlay();
+      window.KidSound.clear();
+    });
+
+    btnEasyMode.addEventListener('click', () => {
+      state.easyMode = !state.easyMode;
+      saveToStorage();
+      updateUI();
+      renderOverlay();
+      window.KidSound.click();
+    });
+
+    btnSound.addEventListener('click', () => {
+      state.soundOn = !state.soundOn;
+      saveToStorage();
+      updateUI();
+      if (state.soundOn) window.KidSound.pop();
+    });
+
+    btnSave.addEventListener('click', () => {
+      commitActiveItem(true);
+      const link = document.createElement('a');
+      const safeName = (currentPage()?.name || 'KidPaint').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+      link.download = `${safeName}.png`;
+      link.href = snapshotCanvas();
+      link.click();
+      window.KidSound.newPage();
+    });
+
+    btnPrint.addEventListener('click', () => {
+      commitActiveItem(true);
+      window.print();
+    });
+
+    // Easy Pad main button
+    easyMainAction.addEventListener('click', performMainEasyAction);
+
+    // Arrow paint checkbox
+    chkArrowPaint.addEventListener('change', (e) => {
+      state.arrowPaint = e.target.checked;
+    });
+
+    // Direction pad (supports both single tap AND press-and-hold!)
+    let holdTimer = null;
+    let holdInterval = null;
+    function stopHold() {
+      clearTimeout(holdTimer);
+      clearInterval(holdInterval);
+      holdTimer = null;
+      holdInterval = null;
+      finishArrowPaintHistory();
+    }
+
+    document.querySelectorAll('.dpad-btn[data-dir]').forEach((btn) => {
+      const dir = btn.dataset.dir;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        stopHold();
+        nudgeByDirection(dir);
+        holdTimer = setTimeout(() => {
+          holdInterval = setInterval(() => nudgeByDirection(dir), 95);
+        }, 280);
+      });
+      btn.addEventListener('pointerup', stopHold);
+      btn.addEventListener('pointerleave', stopHold);
+      btn.addEventListener('pointercancel', stopHold);
+    });
+
+    document.getElementById('dpad-center').addEventListener('click', () => {
+      jumpToSpot(4); // Center
+    });
+
+    // Quick-place 9-spot buttons
+    document.querySelectorAll('.spot-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        jumpToSpot(Number(btn.dataset.spot));
+      });
+    });
+
+    // Shape/sticker tweak controls (both right panel & floating mini bar)
+    function resizeActive(delta) {
+      if (state.activeItem) {
+        state.activeItem.size = clamp(state.activeItem.size + delta, 44, 480);
+        renderOverlay();
+        window.KidSound.click();
+      } else {
+        const order = ['small', 'medium', 'large'];
+        const i = order.indexOf(state.sizeKey);
+        const next = clamp(i + (delta > 0 ? 1 : -1), 0, 2);
+        state.sizeKey = order[next];
+        updateUI();
+        window.KidSound.click();
+      }
+    }
+
+    function rotateActive(deg) {
+      if (!state.activeItem) return;
+      state.activeItem.rotation += (deg * Math.PI) / 180;
+      renderOverlay();
+      window.KidSound.click();
+    }
+
+    function copyActive() {
+      if (!state.activeItem) return;
+      const copy = { ...state.activeItem };
+      commitActiveItem(true);
+      state.activeItem = {
+        ...copy,
+        x: clamp(copy.x + 56, 40, CANVAS_W - 40),
+        y: clamp(copy.y + 36, 40, CANVAS_H - 40),
+      };
+      state.buddy = { x: state.activeItem.x, y: state.activeItem.y };
+      updateUI();
+      updateHistoryButtons();
+      renderOverlay();
+      window.KidSound.stamp();
+    }
+
+    function deleteActive() {
+      if (!state.activeItem) return;
+      state.activeItem = null;
+      updateUI();
+      updateHistoryButtons();
+      renderOverlay();
+      window.KidSound.undo();
+    }
+
+    document.getElementById('easy-smaller').addEventListener('click', () => resizeActive(-28));
+    document.getElementById('easy-bigger').addEventListener('click', () => resizeActive(28));
+    document.getElementById('easy-spin-left').addEventListener('click', () => rotateActive(-22.5));
+    document.getElementById('easy-spin-right').addEventListener('click', () => rotateActive(22.5));
+    document.getElementById('easy-copy').addEventListener('click', copyActive);
+    document.getElementById('easy-keep').addEventListener('click', () => {
+      commitActiveItem(true);
+      window.KidSound.stamp();
+    });
+    document.getElementById('easy-remove').addEventListener('click', deleteActive);
+    easyFillStyle.addEventListener('click', () => {
+      state.shapeFilled = !state.shapeFilled;
+      if (state.activeItem && state.activeItem.type === 'shape') {
+        state.activeItem.filled = state.shapeFilled;
+        renderOverlay();
+      }
+      buildContextTray();
+      updateUI();
+      window.KidSound.click();
+    });
+
+    // Floating bar
+    document.getElementById('float-smaller').addEventListener('click', () => resizeActive(-28));
+    document.getElementById('float-bigger').addEventListener('click', () => resizeActive(28));
+    document.getElementById('float-rotate').addEventListener('click', () => rotateActive(22.5));
+    document.getElementById('float-copy').addEventListener('click', copyActive);
+    document.getElementById('float-stamp').addEventListener('click', () => {
+      commitActiveItem(true);
+      window.KidSound.stamp();
+    });
+    document.getElementById('float-delete').addEventListener('click', deleteActive);
+
+    // Magic one-tap buttons
+    document.getElementById('magic-wave').addEventListener('click', magicWave);
+    document.getElementById('magic-loop').addEventListener('click', magicSwirl);
+    document.getElementById('magic-splash').addEventListener('click', magicSplash);
+    document.getElementById('magic-bg').addEventListener('click', magicPaintWholePage);
+
+    // Close modals when clicking backdrop
+    [modalNewPage, modalPages, modalClear].forEach((m) => {
+      m.addEventListener('click', (e) => {
+        if (e.target === m) closeAllModals();
+      });
+    });
+
+    // Keyboard shortcuts (great for switch / accessibility use too!)
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') return;
+
+      const modalOpen = !modalNewPage.classList.contains('hidden') || !modalPages.classList.contains('hidden') || !modalClear.classList.contains('hidden');
+      if (e.key === 'Escape') {
+        if (modalOpen) closeAllModals();
+        else if (state.activeItem) commitActiveItem(true);
+        return;
+      }
+      if (modalOpen) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+        nudgeByDirection(map[e.key], e.shiftKey ? 2 : 1);
+        return;
+      }
+
+      if ((e.key === ' ' || e.key === 'Enter') && e.target === document.body) {
+        e.preventDefault();
+        performMainEasyAction();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.key.startsWith('Arrow')) {
+        finishArrowPaintHistory();
+      }
+    });
+  }
+
+  // ---------------- RESPONSIVE CANVAS FRAME ----------------
+  function fitCanvasFrame() {
+    if (!canvasStage || !canvasFrame) return;
+    const availW = Math.max(120, canvasStage.clientWidth - 4);
+    const availH = Math.max(80, canvasStage.clientHeight - 4);
+    const targetRatio = CANVAS_W / CANVAS_H;
+    let w = availW;
+    let h = w / targetRatio;
+    if (h > availH) {
+      h = availH;
+      w = h * targetRatio;
+    }
+    canvasFrame.style.width = `${Math.floor(w)}px`;
+    canvasFrame.style.height = `${Math.floor(h)}px`;
+  }
+
+  // ---------------- BOOTSTRAP ----------------
+  function init() {
+    buildColorPalette();
+    buildNewPageModal();
+    wireEvents();
+    fitCanvasFrame();
+    if (window.ResizeObserver) {
+      new ResizeObserver(fitCanvasFrame).observe(canvasStage);
+    } else {
+      window.addEventListener('resize', fitCanvasFrame);
+    }
+
+    const loaded = loadFromStorage();
+    if (loaded && currentPage()) {
+      drawImageToCanvas(currentPage().dataUrl, () => {
+        resetHistoryWithCurrent();
+        updatePageBadge();
+        buildContextTray();
+        updateUI();
+        renderOverlay();
+      });
+    } else {
+      // Create a welcoming fresh blank page on first launch
+      paintCtx.fillStyle = '#FFFFFF';
+      paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      state.pages = [
+        {
+          id: `page_${Date.now()}`,
+          name: 'Page 1',
+          bgColor: '#FFFFFF',
+          dataUrl: snapshotCanvas(),
+        },
+      ];
+      state.currentPageIndex = 0;
+      resetHistoryWithCurrent();
+      saveToStorage();
+      updatePageBadge();
+      buildContextTray();
+      updateUI();
+      renderOverlay();
+    }
+  }
+
+  init();
+})();

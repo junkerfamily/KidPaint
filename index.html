@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KidPaint — First Art Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar" aria-label="Main actions">
+      <div class="topbar-group brand-group">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="28" height="28">
+            <path d="M18 3C9.7 3 3 9.2 3 16.8c0 5.3 3.8 9.2 8.7 9.2 1.8 0 2.9 1.2 2.9 2.7 0 2.4 1.8 4.3 4.3 4.3 7.7 0 14.1-6.7 14.1-14.6C33 9.9 26.3 3 18 3z" fill="#FFDE7A" stroke="#C97B1A" stroke-width="2.4"/>
+            <circle cx="11.5" cy="14" r="3" fill="#FF5A5F"/>
+            <circle cx="17.5" cy="9.5" r="3" fill="#3B82F6"/>
+            <circle cx="24.5" cy="12.5" r="3" fill="#22C55E"/>
+            <circle cx="25.5" cy="19.5" r="3" fill="#A855F7"/>
+            <circle cx="12" cy="21" r="2.6" fill="#FF9F1C"/>
+          </svg>
+        </div>
+        <span class="brand-title">KidPaint</span>
+      </div>
+
+      <div class="topbar-group primary-actions">
+        <button id="btn-new-page" class="toy-btn btn-green btn-lg" type="button" title="Start a brand new page">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>New Page</span>
+        </button>
+
+        <button id="btn-pages" class="toy-btn btn-blue" type="button" title="See all my pages">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="6" width="12" height="14" rx="2"/>
+            <path d="M8 4h10a2 2 0 0 1 2 2v12"/>
+          </svg>
+          <span>Pages</span>
+          <span id="page-count-badge" class="pill-count">1</span>
+        </button>
+
+        <div class="divider-v" aria-hidden="true"></div>
+
+        <button id="btn-undo" class="toy-btn btn-amber" type="button" title="Oops! Undo last thing (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5"/>
+            <path d="M20 20v-6a5 5 0 0 0-5-5H4"/>
+          </svg>
+          <span>Oops!</span>
+        </button>
+
+        <button id="btn-redo" class="toy-btn btn-amber-soft" type="button" title="Put it back (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 14l5-5-5-5"/>
+            <path d="M4 20v-6a5 5 0 0 1 5-5h11"/>
+          </svg>
+          <span>Redo</span>
+        </button>
+
+        <button id="btn-clear" class="toy-btn btn-red-soft" type="button" title="Wipe this page clean">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7h16"/>
+            <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+            <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/>
+          </svg>
+          <span>Clear</span>
+        </button>
+      </div>
+
+      <div class="topbar-group utility-actions">
+        <button id="btn-easy-mode" class="toy-btn btn-toggle is-on" type="button" aria-pressed="true" title="Show big buttons so you never have to drag!">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="8" height="8" rx="2"/>
+            <rect x="13" y="3" width="8" height="8" rx="2"/>
+            <rect x="3" y="13" width="8" height="8" rx="2"/>
+            <rect x="13" y="13" width="8" height="8" rx="2"/>
+          </svg>
+          <span class="toggle-text">Easy Buttons: <strong>ON</strong></span>
+        </button>
+
+        <button id="btn-save" class="toy-btn btn-purple" type="button" title="Save picture as an image">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4v11"/>
+            <path d="M7.5 11.5L12 16l4.5-4.5"/>
+            <path d="M5 19h14"/>
+          </svg>
+          <span class="hide-compact">Save</span>
+        </button>
+
+        <button id="btn-print" class="toy-btn btn-white icon-only" type="button" title="Print picture" aria-label="Print picture">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 9V4h12v5"/>
+            <rect x="4" y="9" width="16" height="8" rx="2"/>
+            <path d="M7 14h10v6H7z"/>
+          </svg>
+        </button>
+
+        <button id="btn-sound" class="toy-btn btn-white icon-only is-on" type="button" aria-pressed="true" title="Toggle fun sounds" aria-label="Toggle sound">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H3v6h3l5 4V5z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H3v6h3l5 4V5z"/>
+            <path d="M21 9l-6 6M15 9l6 6"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT TOOL DOCK -->
+      <aside class="tool-dock" aria-label="Drawing tools">
+        <div class="dock-section-label">Tools</div>
+        <div class="tool-grid" id="tool-grid">
+          <button class="tool-btn is-active" data-tool="brush" type="button" title="Paint Brush">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18.4 3.6a2.3 2.3 0 0 1 3.2 3.2L11.5 16.9l-4.2 1 1-4.2L18.4 3.6z" fill="#60A5FA" fill-opacity="0.35"/>
+              <path d="M7.5 17.5c-2.5 0-3.5 1.8-4 3.5 2.4.2 5-.4 5.8-2.2.4-1-.4-1.3-1.8-1.3z" fill="#F97316"/>
+            </svg>
+            <span>Brush</span>
+          </button>
+
+          <button class="tool-btn" data-tool="crayon" type="button" title="Wax Crayon">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 4l6 6-10 10H4v-6L14 4z" fill="#FDE047" fill-opacity="0.55"/>
+              <path d="M12 6l6 6"/>
+              <path d="M6 14l4 4"/>
+            </svg>
+            <span>Crayon</span>
+          </button>
+
+          <button class="tool-btn" data-tool="spray" type="button" title="Sparkle Spray">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3z" fill="#E879F9" fill-opacity="0.5"/>
+              <circle cx="19" cy="17" r="1.4" fill="#F59E0B"/>
+              <circle cx="6" cy="18" r="1.6" fill="#3B82F6"/>
+              <circle cx="13" cy="20" r="1.2" fill="#22C55E"/>
+            </svg>
+            <span>Sparkle</span>
+          </button>
+
+          <button class="tool-btn" data-tool="fill" type="button" title="Paint Bucket (Tap inside to fill)">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l7 7-8 8-7-7 8-8z" fill="#34D399" fill-opacity="0.45"/>
+              <path d="M8 7l4-4"/>
+              <path d="M19 14c1.7 2 2.5 3.3 2.5 4.4a2.5 2.5 0 0 1-5 0c0-1.1.8-2.4 2.5-4.4z" fill="#38BDF8"/>
+            </svg>
+            <span>Fill</span>
+          </button>
+
+          <button class="tool-btn" data-tool="shape" type="button" title="Fun Shapes">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
+              <circle cx="8.5" cy="9" r="4.5" fill="#FB7185" fill-opacity="0.6"/>
+              <path d="M16 5l4.5 8h-9L16 5z" fill="#FBBF24" fill-opacity="0.7"/>
+              <rect x="6" y="14.5" width="9" height="6" rx="1.5" fill="#60A5FA" fill-opacity="0.65"/>
+            </svg>
+            <span>Shapes</span>
+          </button>
+
+          <button class="tool-btn" data-tool="sticker" type="button" title="Stickers and Stamps">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.9L12 16.4 6.8 19.2l1-5.9-4.3-4.1 5.9-.9L12 3z" fill="#FACC15" fill-opacity="0.75"/>
+            </svg>
+            <span>Stamps</span>
+          </button>
+
+          <button class="tool-btn" data-tool="eraser" type="button" title="Eraser">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 20H8l-4.5-4.5a2.1 2.1 0 0 1 0-3L12.5 3.5a2.1 2.1 0 0 1 3 0l5 5a2.1 2.1 0 0 1 0 3L12 20" fill="#FDA4AF" fill-opacity="0.5"/>
+              <path d="M8.5 7.5l8 8"/>
+            </svg>
+            <span>Eraser</span>
+          </button>
+
+          <button id="btn-sticky" class="tool-btn tool-toggle" type="button" aria-pressed="false" title="Tap once to start painting, move without holding, tap again to stop!">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="3" fill="#A78BFA" fill-opacity="0.55"/>
+              <path d="M12 11v9"/>
+              <path d="M8 15c1.2 1.2 2.5 1.8 4 1.8s2.8-.6 4-1.8"/>
+              <circle cx="12" cy="8" r="6" stroke-dasharray="3 3" stroke-opacity="0.7"/>
+            </svg>
+            <span>No-Hold</span>
+          </button>
+        </div>
+
+        <div class="dock-section-label size-label">Size</div>
+        <div class="size-picker" role="group" aria-label="Brush or shape size">
+          <button class="size-btn" data-size="small" type="button" title="Small">
+            <span class="size-dot dot-s"></span>
+            <span>S</span>
+          </button>
+          <button class="size-btn is-active" data-size="medium" type="button" title="Medium">
+            <span class="size-dot dot-m"></span>
+            <span>M</span>
+          </button>
+          <button class="size-btn" data-size="large" type="button" title="Big">
+            <span class="size-dot dot-l"></span>
+            <span>L</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- CENTER CANVAS STAGE -->
+      <section class="stage-column" aria-label="Drawing canvas area">
+        <div class="hint-banner" id="hint-banner" role="status" aria-live="polite">
+          <span id="hint-text">Tap anywhere to paint, or use the big Easy Buttons on the right!</span>
+        </div>
+
+        <div class="canvas-stage" id="canvas-stage">
+          <div class="canvas-frame" id="canvas-frame">
+            <canvas id="paint-canvas" width="1200" height="800"></canvas>
+            <canvas id="overlay-canvas" width="1200" height="800"></canvas>
+          </div>
+
+          <!-- Floating mini bar when a shape/sticker is active and selectable -->
+          <div id="active-item-bar" class="active-item-bar hidden" aria-label="Selected shape actions">
+            <button id="float-smaller" class="mini-btn" type="button" title="Smaller">−</button>
+            <button id="float-bigger" class="mini-btn" type="button" title="Bigger">+</button>
+            <button id="float-rotate" class="mini-btn" type="button" title="Turn">↻</button>
+            <button id="float-copy" class="mini-btn" type="button" title="Make another">Copy</button>
+            <button id="float-stamp" class="mini-btn mini-btn-green" type="button" title="Keep it right here">✓ Keep</button>
+            <button id="float-delete" class="mini-btn mini-btn-red" type="button" title="Remove this one">✕</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT EASY BUTTON PAD -->
+      <aside id="easy-pad" class="easy-pad" aria-label="Easy button controls — no dragging needed">
+        <div class="easy-pad-header">
+          <span class="easy-pad-title">Easy Buttons</span>
+          <span class="easy-pad-sub" id="easy-pad-sub">No dragging needed!</span>
+        </div>
+
+        <!-- Primary big action button -->
+        <button id="easy-main-action" class="toy-btn btn-green easy-big-action" type="button">
+          <span class="easy-big-icon" id="easy-main-icon">●</span>
+          <span id="easy-main-label">Paint Dot!</span>
+        </button>
+
+        <!-- Direction pad: moves Paint Buddy OR moves active shape! -->
+        <div class="pad-card">
+          <div class="pad-card-header">
+            <span id="dpad-label">Move &amp; Paint</span>
+            <label class="trail-switch" title="Paint a line as you press arrows">
+              <input id="chk-arrow-paint" type="checkbox" checked />
+              <span>Draw</span>
+            </label>
+          </div>
+          <div class="dpad" role="group" aria-label="Move arrows">
+            <button class="dpad-btn dpad-empty" type="button" tabindex="-1" aria-hidden="true"></button>
+            <button class="dpad-btn" data-dir="up" type="button" aria-label="Move up">▲</button>
+            <button class="dpad-btn dpad-empty" type="button" tabindex="-1" aria-hidden="true"></button>
+
+            <button class="dpad-btn" data-dir="left" type="button" aria-label="Move left">◀</button>
+            <button id="dpad-center" class="dpad-btn dpad-center" type="button" aria-label="Center">◎</button>
+            <button class="dpad-btn" data-dir="right" type="button" aria-label="Move right">▶</button>
+
+            <button class="dpad-btn dpad-empty" type="button" tabindex="-1" aria-hidden="true"></button>
+            <button class="dpad-btn" data-dir="down" type="button" aria-label="Move down">▼</button>
+            <button class="dpad-btn dpad-empty" type="button" tabindex="-1" aria-hidden="true"></button>
+          </div>
+        </div>
+
+        <!-- Quick-place 9-spot grid -->
+        <div class="pad-card">
+          <div class="pad-card-header">
+            <span id="spot-label">Jump to a Spot</span>
+          </div>
+          <div class="spot-grid" role="group" aria-label="Pick a spot on the page">
+            <button class="spot-btn" data-spot="0" type="button" title="Top Left" aria-label="Top left"></button>
+            <button class="spot-btn" data-spot="1" type="button" title="Top Middle" aria-label="Top middle"></button>
+            <button class="spot-btn" data-spot="2" type="button" title="Top Right" aria-label="Top right"></button>
+            <button class="spot-btn" data-spot="3" type="button" title="Middle Left" aria-label="Middle left"></button>
+            <button class="spot-btn" data-spot="4" type="button" title="Center" aria-label="Center"></button>
+            <button class="spot-btn" data-spot="5" type="button" title="Middle Right" aria-label="Middle right"></button>
+            <button class="spot-btn" data-spot="6" type="button" title="Bottom Left" aria-label="Bottom left"></button>
+            <button class="spot-btn" data-spot="7" type="button" title="Bottom Middle" aria-label="Bottom middle"></button>
+            <button class="spot-btn" data-spot="8" type="button" title="Bottom Right" aria-label="Bottom right"></button>
+          </div>
+        </div>
+
+        <!-- Shape/Sticker Tweaks (shown when shape or sticker tool / active item is used) -->
+        <div id="item-controls-card" class="pad-card hidden">
+          <div class="pad-card-header">
+            <span>Change Shape</span>
+          </div>
+          <div class="quick-row">
+            <button id="easy-smaller" class="easy-mini-btn" type="button" title="Smaller">− Smaller</button>
+            <button id="easy-bigger" class="easy-mini-btn" type="button" title="Bigger">+ Bigger</button>
+          </div>
+          <div class="quick-row">
+            <button id="easy-spin-left" class="easy-mini-btn" type="button" title="Turn left">↺ Turn</button>
+            <button id="easy-spin-right" class="easy-mini-btn" type="button" title="Turn right">↻ Turn</button>
+          </div>
+          <div class="quick-row">
+            <button id="easy-fill-style" class="easy-mini-btn" type="button" title="Toggle filled or outline">Filled</button>
+            <button id="easy-copy" class="easy-mini-btn" type="button" title="Copy this shape">Duplicate</button>
+          </div>
+          <div class="quick-row">
+            <button id="easy-keep" class="easy-mini-btn btn-ok" type="button" title="Keep it down on the paper">✓ Keep</button>
+            <button id="easy-remove" class="easy-mini-btn btn-warn" type="button" title="Delete this one">Remove</button>
+          </div>
+        </div>
+
+        <!-- One-tap magic drawing fun -->
+        <div id="magic-card" class="pad-card">
+          <div class="pad-card-header">
+            <span>Magic Buttons</span>
+          </div>
+          <div class="quick-row">
+            <button id="magic-wave" class="easy-mini-btn" type="button" title="Draw a wavy line">〜 Wave</button>
+            <button id="magic-loop" class="easy-mini-btn" type="button" title="Draw a swirl loop">◎ Swirl</button>
+          </div>
+          <div class="quick-row">
+            <button id="magic-splash" class="easy-mini-btn" type="button" title="Fun paint splash!">✦ Splash!</button>
+            <button id="magic-bg" class="easy-mini-btn" type="button" title="Paint the whole page this color">■ Paint Sky</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM TRAY: Context Shape/Sticker Row + Color Palette -->
+    <footer class="bottom-tray" aria-label="Colors and shapes">
+      <div id="context-tray" class="context-tray hidden" aria-label="Choose a shape or stamp"></div>
+
+      <div class="palette-row">
+        <span class="palette-label">Colors</span>
+        <div id="color-palette" class="color-palette" role="group" aria-label="Color palette"></div>
+        <label class="custom-color-btn" title="Pick any color">
+          <input id="custom-color-input" type="color" value="#ff5a5f" aria-label="Pick a custom color" />
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </label>
+      </div>
+    </footer>
+  </div>
+
+  <!-- NEW PAGE MODAL -->
+  <div id="modal-new-page" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-page-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="new-page-title">Pick a New Page!</h2>
+        <button id="close-new-page" class="toy-btn btn-white icon-only" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-section">
+        <button id="btn-quick-blank" class="starter-hero" type="button">
+          <span class="starter-hero-paper"></span>
+          <span>
+            <strong>Blank White Page</strong>
+            <small>Fresh clean paper ready for anything!</small>
+          </span>
+          <span class="starter-hero-go">Start!</span>
+        </button>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-subtitle">Colorful Paper</div>
+        <div id="paper-color-grid" class="starter-grid papers-grid"></div>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-subtitle">Coloring Pages (Great with the Fill Bucket!)</div>
+        <div id="coloring-grid" class="starter-grid coloring-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAGES GALLERY MODAL -->
+  <div id="modal-pages" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pages-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="pages-title">My Pages</h2>
+        <div class="modal-header-actions">
+          <button id="btn-pages-new" class="toy-btn btn-green" type="button">+ New Page</button>
+          <button id="close-pages" class="toy-btn btn-white icon-only" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div id="pages-gallery" class="pages-gallery"></div>
+    </div>
+  </div>
+
+  <!-- CLEAR CONFIRM MODAL (Kid-safe two-tap) -->
+  <div id="modal-clear" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-title">
+    <div class="modal-card modal-sm">
+      <h2 id="clear-title">Wipe this page clean?</h2>
+      <p class="modal-body-text">You can always press <strong>Oops!</strong> if you change your mind.</p>
+      <div class="modal-actions-row">
+        <button id="btn-clear-cancel" class="toy-btn btn-green btn-lg" type="button">Keep My Art</button>
+        <button id="btn-clear-confirm" class="toy-btn btn-red btn-lg" type="button">Wipe Clean</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="sound.js"></script>
+  <script src="art-library.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
