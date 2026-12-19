@@ -75,6 +75,7 @@ label.custom-color-btn:focus-within {
 .app-shell {
   display: flex;
   flex-direction: column;
+  height: 100%; /* for browsers without dvh (Safari before 15.4) */
   height: 100dvh;
   width: 100%;
   padding: 10px 12px 10px;
@@ -476,7 +477,10 @@ label.custom-color-btn:focus-within {
 
 #overlay-canvas {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   border-radius: 20px;
@@ -941,7 +945,10 @@ label.custom-color-btn:focus-within {
 
 .custom-color-btn input[type="color"] {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   opacity: 0;
   cursor: pointer;
 }
@@ -949,7 +956,10 @@ label.custom-color-btn:focus-within {
 /* MODALS */
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: rgba(45, 35, 26, 0.45);
   backdrop-filter: blur(4px);
   display: flex;
@@ -965,6 +975,7 @@ label.custom-color-btn:focus-within {
   border-radius: 28px;
   padding: 20px 22px;
   box-shadow: 0 24px 60px rgba(45, 35, 26, 0.28);
+  max-height: 92vh;
   max-height: 92dvh;
   overflow-y: auto;
   width: 100%;
@@ -1197,6 +1208,44 @@ label.custom-color-btn:focus-within {
   background: #fecaca;
 }
 
+/* OLDER BROWSERS: no gap between flex items (Safari before 14.1).
+   app.js adds .no-flex-gap when it's needed. */
+.no-flex-gap .app-shell > * + *,
+.no-flex-gap .bottom-tray > * + * { margin-top: 10px; }
+.no-flex-gap .tool-dock > * + *,
+.no-flex-gap .stage-column > * + *,
+.no-flex-gap .easy-pad > * + *,
+.no-flex-gap .pad-card > * + *,
+.no-flex-gap .starter-tile > * + *,
+.no-flex-gap .page-card > * + * { margin-top: 6px; }
+.no-flex-gap .tool-dock > .size-label { margin-top: auto; }
+.no-flex-gap .tool-btn > * + *,
+.no-flex-gap .size-btn > * + *,
+.no-flex-gap .context-item-btn > * + * { margin-top: 3px; }
+.no-flex-gap .topbar > * + *,
+.no-flex-gap .topbar-group > * + *,
+.no-flex-gap .context-tray > * + *,
+.no-flex-gap .palette-row > * + *,
+.no-flex-gap .color-palette > * + *,
+.no-flex-gap .modal-header > * + *,
+.no-flex-gap .modal-header-actions > * + *,
+.no-flex-gap .starter-hero > * + * { margin-left: 9px; }
+.no-flex-gap .toy-btn > * + *,
+.no-flex-gap .active-item-bar > * + *,
+.no-flex-gap .page-card-footer > * + *,
+.no-flex-gap .trail-switch > * + * { margin-left: 6px; }
+.no-flex-gap .modal-actions-row > * { margin: 4px 6px; }
+@media (min-width: 821px) {
+  .no-flex-gap .workspace > * + * { margin-left: 10px; }
+}
+@media (max-width: 820px) {
+  .no-flex-gap .tool-dock > * + *,
+  .no-flex-gap .easy-pad > * + * { margin-top: 0; }
+  .no-flex-gap .workspace > * + * { margin-top: 10px; }
+  .no-flex-gap .easy-pad > .pad-card { margin: 3px; }
+  .no-flex-gap .tool-grid > * + * { margin-left: 6px; }
+}
+
 /* RESPONSIVE */
 @media (max-width: 1024px) {
   .brand-title {
@@ -1244,6 +1293,7 @@ label.custom-color-btn:focus-within {
     min-width: 42px;
   }
   .stage-column {
+    flex: 1 0 100%; /* always on its own row */
     min-height: 300px;
     width: 100%;
   }

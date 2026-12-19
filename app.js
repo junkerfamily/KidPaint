@@ -1169,6 +1169,12 @@
   let stampDraft = null; // the cut-out drawing waiting for "Make It!"
   let stampToDelete = null;
 
+  function showStampPreview(boxId, picture) {
+    const box = document.getElementById(boxId);
+    box.innerHTML = '';
+    box.appendChild(picture);
+  }
+
   function buildMakeStampTile() {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1211,7 +1217,7 @@
       const big = document.createElement('img');
       big.src = st.dataUrl;
       big.alt = st.name;
-      document.getElementById('delete-stamp-preview').replaceChildren(big);
+      showStampPreview('delete-stamp-preview', big);
       openModal(modalDeleteStamp);
       window.KidSound.click();
     });
@@ -1233,7 +1239,7 @@
     } else if (stampDraft) {
       title.textContent = 'Make this a stamp?';
       text.textContent = 'This is everything on your page.';
-      preview.replaceChildren(stampDraft);
+      showStampPreview('make-stamp-preview', stampDraft);
     } else {
       title.textContent = 'Draw your stamp first!';
       text.textContent = 'Draw anything you like on the page, then come back and tap Make My Own.';
@@ -1880,8 +1886,20 @@
     placeStretchButtons();
   }
 
+  // Older Safari ignores gaps between flex items, so styles.css spaces them another way
+  function checkFlexGap() {
+    const box = document.createElement('div');
+    box.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
+    box.append(document.createElement('div'), document.createElement('div'));
+    document.body.appendChild(box);
+    const works = box.scrollHeight === 1;
+    box.remove();
+    document.documentElement.classList.toggle('no-flex-gap', !works);
+  }
+
   // ---------------- BOOTSTRAP ----------------
   function init() {
+    checkFlexGap();
     buildColorPalette();
     buildNewPageModal();
     wireEvents();
