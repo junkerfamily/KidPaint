@@ -779,8 +779,8 @@
     const isItemTool = state.tool === 'shape' || state.tool === 'sticker';
     const toolSize = isItemTool ? 28 : Math.max(14, (SIZES[state.sizeKey][state.tool] || 22) / 2 + 6);
     const small = Math.max(toolSize, 9 * px);
-    // Radius grows with the screen: about 34 pixels on a phone or iPad, 70 on a big iMac
-    const big = Math.max(small, 34 * px, CANVAS_W * 0.044);
+    // Radius grows a little with the screen: about 20 pixels on a phone or iPad, 32 on a big iMac
+    const big = Math.max(small, 20 * px, CANVAS_W * 0.02);
     const ease = spot.grow * spot.grow * (3 - 2 * spot.grow);
     const ring = small + (big - small) * ease;
     const line = 2 * px + ring * 0.085 * ease;
@@ -789,8 +789,8 @@
     const trace = () => {
       overlayCtx.beginPath();
       overlayCtx.arc(0, 0, ring, 0, Math.PI * 2);
-      const from = ring - (3 + 5 * ease) * px;
-      const to = ring + (3 + 9 * ease) * px;
+      const from = ring - (3 + 2 * ease) * px;
+      const to = ring + (3 + 4 * ease) * px;
       [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
         overlayCtx.moveTo(dx * from, dy * from);
         overlayCtx.lineTo(dx * to, dy * to);
@@ -811,7 +811,7 @@
 
     // Inner dot showing selected color
     overlayCtx.beginPath();
-    overlayCtx.arc(0, 0, (3 + 6 * ease) * px, 0, Math.PI * 2);
+    overlayCtx.arc(0, 0, (3 + 2 * ease) * px, 0, Math.PI * 2);
     overlayCtx.fillStyle = state.tool === 'eraser' ? '#FFFFFF' : state.isRainbow ? '#A855F7' : state.color;
     overlayCtx.fill();
     overlayCtx.lineWidth = 2 * px;
