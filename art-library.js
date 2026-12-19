@@ -172,34 +172,39 @@
     }
   }
 
-  function drawShape(ctx, id, x, y, size, color, filled = true, rotation = 0) {
+  function drawShape(ctx, id, x, y, size, color, filled = true, rotation = 0, sx = 1, sy = 1) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rotation);
     const r = size / 2;
+    // Stretch only the path, so the outline keeps an even thickness all the way round
+    ctx.save();
+    ctx.scale(sx, sy);
     traceShape(ctx, id, r);
+    ctx.restore();
+    const lineR = r * Math.min(sx, sy);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     if (filled) {
       ctx.fillStyle = color;
       ctx.fill();
-      ctx.lineWidth = Math.max(2.5, r * 0.08);
+      ctx.lineWidth = Math.max(2.5, lineR * 0.08);
       ctx.strokeStyle = color.toLowerCase() === '#ffffff' ? '#94a3b8' : 'rgba(30,25,20,0.22)';
       ctx.stroke();
     } else {
-      ctx.lineWidth = Math.max(4, r * 0.18);
+      ctx.lineWidth = Math.max(4, lineR * 0.18);
       ctx.strokeStyle = color;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  function drawSticker(ctx, id, x, y, size, tintColor = '#FACC15', rotation = 0) {
+  function drawSticker(ctx, id, x, y, size, tintColor = '#FACC15', rotation = 0, sx = 1, sy = 1) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rotation);
     const s = size / 100; // normalized around [-50..50]
-    ctx.scale(s, s);
+    ctx.scale(s * sx, s * sy);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#2d231a';

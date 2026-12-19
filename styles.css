@@ -525,6 +525,35 @@ label.custom-color-btn:focus-within {
 .mini-btn-red { background: #fee2e2; color: #b91c1c; box-shadow: 0 2px 0 #fca5a5; }
 .mini-btn-red:hover { background: #fecaca; }
 
+/* Width / height buttons on the selection box */
+.stretch-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid #2563eb;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #1e3a8a;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 3px 8px rgba(30, 58, 138, 0.28);
+  z-index: 4;
+}
+.stretch-btn:hover { background: #dbeafe; }
+.stretch-btn:active { background: #bfdbfe; }
+.stretch-btn:disabled { opacity: 0.45; cursor: default; }
+
 /* RIGHT EASY BUTTON PAD */
 .easy-pad {
   width: 212px;
@@ -1184,6 +1213,7 @@ label.custom-color-btn:focus-within {
   .bottom-tray,
   .hint-banner,
   .active-item-bar,
+  .stretch-btn,
   .modal-backdrop,
   #overlay-canvas {
     display: none !important;

@@ -45,7 +45,7 @@
     buddy: { x: 600, y: 400 },
 
     // Active floating shape/sticker that kids can move/resize/recolor with buttons
-    activeItem: null, // { type: 'shape'|'sticker', id, x, y, size, color, filled, rotation }
+    activeItem: null, // { type: 'shape'|'sticker', id, x, y, size, sx, sy, color, filled, rotation } (sx/sy = width/height stretch)
 
     // Pointer interaction tracking
     isDrawing: false,
@@ -98,6 +98,12 @@
   const easyFillStyle = document.getElementById('easy-fill-style');
 
   const activeItemBar = document.getElementById('active-item-bar');
+  const stretchBtns = {
+    narrower: document.getElementById('stretch-narrower'),
+    wider: document.getElementById('stretch-wider'),
+    shorter: document.getElementById('stretch-shorter'),
+    taller: document.getElementById('stretch-taller'),
+  };
   const contextTray = document.getElementById('context-tray');
   const colorPaletteEl = document.getElementById('color-palette');
   const customColorInput = document.getElementById('custom-color-input');
@@ -507,9 +513,9 @@
   // ---------------- ACTIVE ITEM (FLOATING SHAPE / STICKER) ----------------
   function drawItemToContext(ctx, item) {
     if (item.type === 'shape') {
-      window.KidArt.drawShape(ctx, item.id, item.x, item.y, item.size, item.color, item.filled, item.rotation);
+      window.KidArt.drawShape(ctx, item.id, item.x, item.y, item.size, item.color, item.filled, item.rotation, item.sx, item.sy);
     } else if (item.type === 'sticker') {
-      window.KidArt.drawSticker(ctx, item.id, item.x, item.y, item.size, item.color, item.rotation);
+      window.KidArt.drawSticker(ctx, item.id, item.x, item.y, item.size, item.color, item.rotation, item.sx, item.sy);
     }
   }
 
@@ -522,6 +528,8 @@
       x: clamp(x, 40, CANVAS_W - 40),
       y: clamp(y, 40, CANVAS_H - 40),
       size: clamp(size, 40, 480),
+      sx: 1,
+      sy: 1,
       color: getStrokeColor(true),
       filled: state.shapeFilled,
       rotation: 0,
@@ -549,8 +557,169 @@
   function hitTestActiveItem(pt) {
     if (!state.activeItem) return false;
     const item = state.activeItem;
-    const half = Math.max(44, item.size * 0.62);
-    return Math.abs(pt.x - item.x) <= half && Math.abs(pt.y - item.y) <= half;
+    const box = getItemBox(item);
+    // Turn the tap into the shape's own (unrotated) space
+    const cos = Math.cos(-item.rotation);
+    const sin = Math.sin(-item.rotation);
+    const dx = pt.x - item.x;
+    const dy = pt.y - item.y;
+    const lx = dx * cos - dy * sin;
+    const ly = dx * sin + dy * cos;
+    return Math.abs(lx - box.cx) <= Math.max(44, box.hw + 8) && Math.abs(ly - box.cy) <= Math.max(44, box.hh + 8);
+  }
+
+  // ---------------- SELECTION BOX + WIDTH / HEIGHT BUTTONS ----------------
+  // Each shape or stamp fills a different part of its square, so measure what it
+  // really covers (once per kind) as a fraction of its size.
+  const itemBoundsCache = {};
+  function getItemBounds(item) {
+    const key = `${item.type}:${item.id}:${item.type === 'shape' && item.filled}`;
+    if (itemBoundsCache[key]) return itemBoundsCache[key];
+    const span = 160;
+    const size = 100;
+    const c = document.createElement('canvas');
+    c.width = span;
+    c.height = span;
+    const cctx = c.getContext('2d', { willReadFrequently: true });
+    drawItemToContext(cctx, { ...item, x: span / 2, y: span / 2, size, sx: 1, sy: 1, rotation: 0, color: '#000000' });
+    const px = cctx.getImageData(0, 0, span, span).data;
+    let l = span, t = span, r = 0, b = 0;
+    for (let y = 0; y < span; y++) {
+      for (let x = 0; x < span; x++) {
+        if (px[(y * span + x) * 4 + 3] > 20) {
+          l = Math.min(l, x);
+          r = Math.max(r, x + 1);
+          t = Math.min(t, y);
+          b = Math.max(b, y + 1);
+        }
+      }
+    }
+    const f = (v) => (v - span / 2) / size;
+    itemBoundsCache[key] = { l: f(l), t: f(t), r: f(r), b: f(b) };
+    return itemBoundsCache[key];
+  }
+
+  // The dashed box in the item's own space: centre (cx, cy), half width and half height
+  function getItemBox(item) {
+    const b = getItemBounds(item);
+    const w = item.size * item.sx;
+    const h = item.size * item.sy;
+    const pad = 9;
+    return {
+      cx: ((b.l + b.r) / 2) * w,
+      cy: ((b.t + b.b) / 2) * h,
+      hw: Math.max(26, ((b.r - b.l) / 2) * w + pad),
+      hh: Math.max(26, ((b.b - b.t) / 2) * h + pad),
+    };
+  }
+
+  // One button press: never past the limit, and never a jump the wrong way
+  function stepWithin(value, delta, min, max) {
+    return delta > 0 ? Math.max(value, Math.min(value + delta, max)) : Math.min(value, Math.max(value + delta, min));
+  }
+
+  const STRETCH_STEP = 28;
+  const STRETCH_LIMITS = { sx: [44, 1100], sy: [44, 740] };
+
+  function stretchedSide(item, axis, delta) {
+    const [min, max] = STRETCH_LIMITS[axis];
+    return stepWithin(item.size * item[axis], delta, min, max);
+  }
+
+  function stretchActive(axis, delta) {
+    const item = state.activeItem;
+    if (!item) return;
+    item[axis] = stretchedSide(item, axis, delta) / item.size;
+    renderOverlay();
+    window.KidSound.click();
+  }
+
+  function placeStretchButtons() {
+    const item = state.activeItem;
+    const show = Boolean(item) && !(state.isDrawing && state.hasMoved);
+    Object.values(stretchBtns).forEach((b) => b.classList.toggle('hidden', !show));
+    if (!show) return;
+
+    const stageRect = canvasStage.getBoundingClientRect();
+    const overlayRect = overlayCanvas.getBoundingClientRect();
+    const barRect = activeItemBar.getBoundingClientRect();
+    const border = 4; // the canvas frame border
+    const scale = (overlayRect.width - border * 2) / CANVAS_W;
+    const box = getItemBox(item);
+    const cos = Math.cos(item.rotation);
+    const sin = Math.sin(item.rotation);
+    const center = {
+      x: overlayRect.left - stageRect.left + border + (item.x + box.cx * cos - box.cy * sin) * scale,
+      y: overlayRect.top - stageRect.top + border + (item.y + box.cx * sin + box.cy * cos) * scale,
+    };
+    const R = 20; // button radius
+    const GAP = 22; // each button's distance from the middle of its edge
+    const NEAR = 52; // on small shapes, stay this far out so nothing overlaps
+
+    const bar = {
+      l: barRect.left - stageRect.left,
+      r: barRect.right - stageRect.left,
+      t: barRect.top - stageRect.top,
+      b: barRect.bottom - stageRect.top,
+    };
+    const placed = [];
+
+    // A button needs to be on the stage, off the floating bar, and clear of the other buttons
+    const isFree = (p) => {
+      if (p.x < R || p.x > stageRect.width - R || p.y < R || p.y > stageRect.height - R) return false;
+      const nearX = clamp(p.x, bar.l, bar.r);
+      const nearY = clamp(p.y, bar.t, bar.b);
+      if (Math.hypot(p.x - nearX, p.y - nearY) < R) return false;
+      return placed.every((o) => Math.hypot(p.x - o.x, p.y - o.y) >= GAP * 2 - 2);
+    };
+
+    // along = direction the edge runs, out = direction from the middle to the edge
+    const placePair = (minusBtn, plusBtn, along, out, half) => {
+      const sideways = Math.abs(along.x) >= Math.abs(along.y) - 1e-6;
+      // Plus goes on the right, or on top
+      const flip = sideways ? along.x < 0 : along.y > 0;
+      const a = flip ? { x: -along.x, y: -along.y } : along;
+      const pairAt = (mid) => [
+        { x: mid.x - a.x * GAP, y: mid.y - a.y * GAP },
+        { x: mid.x + a.x * GAP, y: mid.y + a.y * GAP },
+      ];
+      // Best is the middle of the lower (or left) edge, then the middle of the edge across from it
+      const usual = sideways ? (out.y >= 0 ? 1 : -1) : (out.x <= 0 ? 1 : -1);
+      const dist = Math.max(half * scale, NEAR);
+      const mids = [usual, -usual].map((side) => ({
+        x: center.x + out.x * dist * side,
+        y: center.y + out.y * dist * side,
+      }));
+      let spot = mids.find((mid) => pairAt(mid).every(isFree));
+      if (!spot) {
+        // Both are blocked (huge shape, or near the bar): use the closest clear place
+        let bestCost = Infinity;
+        for (let y = R; y <= stageRect.height - R; y += 8) {
+          for (let x = R; x <= stageRect.width - R; x += 8) {
+            const cost = Math.min(...mids.map((m) => Math.hypot(x - m.x, y - m.y)));
+            if (cost < bestCost && pairAt({ x, y }).every(isFree)) {
+              bestCost = cost;
+              spot = { x, y };
+            }
+          }
+        }
+      }
+      const pair = pairAt(spot || mids[0]);
+      placed.push(...pair);
+      [minusBtn, plusBtn].forEach((btn, i) => {
+        btn.style.left = `${pair[i].x}px`;
+        btn.style.top = `${pair[i].y}px`;
+      });
+    };
+
+    placePair(stretchBtns.narrower, stretchBtns.wider, { x: cos, y: sin }, { x: -sin, y: cos }, box.hh);
+    placePair(stretchBtns.shorter, stretchBtns.taller, { x: -sin, y: cos }, { x: cos, y: sin }, box.hw);
+
+    const stuck = (axis, delta) => Math.abs(stretchedSide(item, axis, delta) - item.size * item[axis]) < 0.5;
+    stretchBtns.narrower.disabled = stuck('sx', -STRETCH_STEP);
+    stretchBtns.wider.disabled = stuck('sx', STRETCH_STEP);
+    stretchBtns.shorter.disabled = stuck('sy', -STRETCH_STEP);
+    stretchBtns.taller.disabled = stuck('sy', STRETCH_STEP);
   }
 
   // ---------------- OVERLAY RENDER (Buddy cursor + active item selection) ----------------
@@ -562,17 +731,22 @@
       const item = state.activeItem;
       drawItemToContext(overlayCtx, item);
 
-      const boxR = Math.max(38, item.size * 0.56);
+      const box = getItemBox(item);
+      const left = box.cx - box.hw;
+      const right = box.cx + box.hw;
+      const top = box.cy - box.hh;
+      const bottom = box.cy + box.hh;
       overlayCtx.save();
       overlayCtx.translate(item.x, item.y);
+      overlayCtx.rotate(item.rotation);
       overlayCtx.strokeStyle = '#2563EB';
       overlayCtx.lineWidth = 4;
       overlayCtx.setLineDash([10, 8]);
-      overlayCtx.strokeRect(-boxR, -boxR, boxR * 2, boxR * 2);
+      overlayCtx.strokeRect(left, top, box.hw * 2, box.hh * 2);
       overlayCtx.setLineDash([]);
       // Friendly corner dots
       overlayCtx.fillStyle = '#FFFFFF';
-      [[-boxR, -boxR], [boxR, -boxR], [-boxR, boxR], [boxR, boxR]].forEach(([cx, cy]) => {
+      [[left, top], [right, top], [left, bottom], [right, bottom]].forEach(([cx, cy]) => {
         overlayCtx.beginPath();
         overlayCtx.arc(cx, cy, 8, 0, Math.PI * 2);
         overlayCtx.fill();
@@ -628,6 +802,7 @@
     } else {
       activeItemBar.classList.add('hidden');
     }
+    placeStretchButtons();
   }
 
   // ---------------- POINTER EVENTS ----------------
@@ -1409,7 +1584,11 @@
     // Shape/sticker tweak controls (both right panel & floating mini bar)
     function resizeActive(delta) {
       if (state.activeItem) {
-        state.activeItem.size = clamp(state.activeItem.size + delta, 44, 480);
+        const item = state.activeItem;
+        // Keep a stretched shape's long side on the page and its short side visible
+        const max = Math.min(480, STRETCH_LIMITS.sx[1] / item.sx, STRETCH_LIMITS.sy[1] / item.sy);
+        const min = Math.max(44, 24 / Math.min(item.sx, item.sy));
+        item.size = stepWithin(item.size, delta, min, max);
         renderOverlay();
         window.KidSound.click();
       } else {
@@ -1474,6 +1653,12 @@
       updateUI();
       window.KidSound.click();
     });
+
+    // Width / height buttons on the selection box
+    stretchBtns.narrower.addEventListener('click', () => stretchActive('sx', -STRETCH_STEP));
+    stretchBtns.wider.addEventListener('click', () => stretchActive('sx', STRETCH_STEP));
+    stretchBtns.shorter.addEventListener('click', () => stretchActive('sy', -STRETCH_STEP));
+    stretchBtns.taller.addEventListener('click', () => stretchActive('sy', STRETCH_STEP));
 
     // Floating bar
     document.getElementById('float-smaller').addEventListener('click', () => resizeActive(-28));
@@ -1557,6 +1742,7 @@
     }
     canvasFrame.style.width = `${Math.floor(w)}px`;
     canvasFrame.style.height = `${Math.floor(h)}px`;
+    placeStretchButtons();
   }
 
   // ---------------- BOOTSTRAP ----------------
