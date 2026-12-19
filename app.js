@@ -33,6 +33,7 @@
     rainbowHue: 0,
     sizeKey: 'medium',
     shapeId: 'star',
+    shapePicked: true, // a picked shape places once, then has to be picked again (stamps keep stamping)
     shapeFilled: true,
     stickerId: 'smile',
     easyMode: true,
@@ -541,15 +542,30 @@
     };
     state.activeItem = item;
     state.buddy = { x: item.x, y: item.y };
+    if (type === 'shape') setShapePicked(true);
     updateUI();
     updateHistoryButtons();
     renderOverlay();
     window.KidSound.stamp();
   }
 
+  function setShapePicked(picked) {
+    if (state.shapePicked === picked) return;
+    state.shapePicked = picked;
+    if (state.tool === 'shape') buildContextTray();
+  }
+
+  // Wiggle the shape row to show where to pick the next one
+  function nudgeTray() {
+    contextTray.classList.remove('nudge');
+    void contextTray.offsetWidth; // restart the animation
+    contextTray.classList.add('nudge');
+  }
+
   function commitActiveItem(saveUndo = true) {
     if (!state.activeItem) return;
     drawItemToContext(paintCtx, state.activeItem);
+    if (state.activeItem.type === 'shape') setShapePicked(false); // one per pick
     state.activeItem = null;
     if (saveUndo) {
       pushHistory();
@@ -841,6 +857,19 @@
         state.dragMode = 'move-item';
         state.itemDragOffset = { x: pt.x - state.activeItem.x, y: pt.y - state.activeItem.y };
         return;
+      }
+      if (state.tool === 'shape') {
+        // Tapping away from a shape sets it down, without starting another
+        if (state.activeItem) {
+          commitActiveItem(true);
+          window.KidSound.stamp();
+          return;
+        }
+        if (!state.shapePicked) {
+          nudgeTray();
+          renderOverlay(); // the target still moves here, ready for Add Shape!
+          return;
+        }
       }
       // Single click places a crisp shape/sticker immediately (no dragging needed!),
       // and if they DO drag, it smoothly grows the shape!
@@ -1285,6 +1314,14 @@
   }
 
   function buildContextTray() {
+    // Rebuilding the same row shouldn't scroll it back to the start
+    const keepScroll = contextTray.dataset.tool === state.tool ? contextTray.scrollLeft : 0;
+    contextTray.dataset.tool = state.tool;
+    fillContextTray();
+    contextTray.scrollLeft = keepScroll;
+  }
+
+  function fillContextTray() {
     contextTray.innerHTML = '';
     if (state.tool === 'shape') {
       contextTray.classList.remove('hidden');
@@ -1292,7 +1329,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'context-item-btn';
-        if (state.shapeId === s.id) btn.classList.add('is-active');
+        if (state.shapePicked && state.shapeId === s.id) btn.classList.add('is-active');
         const icon = window.KidArt.makeIconCanvas((ctx, w, h) => {
           window.KidArt.drawShape(ctx, s.id, w / 2, h / 2, 32, state.isRainbow ? '#EC4899' : state.color, state.shapeFilled, 0);
         }, 48, 36);
@@ -1302,6 +1339,7 @@
         btn.appendChild(lbl);
         btn.addEventListener('click', () => {
           state.shapeId = s.id;
+          state.shapePicked = true;
           // If a shape is already active and kid picks another shape, swap it right away!
           if (state.activeItem && state.activeItem.type === 'shape') {
             state.activeItem.id = s.id;
@@ -1431,6 +1469,7 @@
       commitActiveItem(true);
     }
     state.tool = tool;
+    state.shapePicked = true;
     state.stickyDown = false;
     buildContextTray();
     updateUI();
@@ -1498,7 +1537,9 @@
       easyPadSub.textContent = 'One click drops a shape!';
       dpadLabel.textContent = 'Move Spot';
       spotLabel.textContent = 'Stamp at Spot';
-      hintText.textContent = 'Pick a shape below, then tap the page OR press Add Shape!';
+      hintText.textContent = state.shapePicked
+        ? 'Pick a shape below, then tap the page OR press Add Shape!'
+        : 'Pick a shape to add another!';
     } else if (state.tool === 'sticker') {
       easyMainIcon.textContent = '★';
       easyMainLabel.textContent = 'Add Stamp!';
@@ -1746,6 +1787,7 @@
         x: clamp(copy.x + 56, 40, CANVAS_W - 40),
         y: clamp(copy.y + 36, 40, CANVAS_H - 40),
       };
+      if (copy.type === 'shape') setShapePicked(true);
       state.buddy = { x: state.activeItem.x, y: state.activeItem.y };
       updateUI();
       updateHistoryButtons();

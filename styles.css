@@ -807,6 +807,15 @@ label.custom-color-btn:focus-within {
   transform: translateY(-2px);
 }
 
+.context-tray.nudge { animation: tray-nudge 0.45s ease; }
+@keyframes tray-nudge {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .context-tray.nudge { animation: none; }
+}
+
 /* Homemade stamps */
 .make-stamp-btn {
   border-style: dashed;
