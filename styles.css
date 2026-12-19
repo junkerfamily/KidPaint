@@ -803,6 +803,72 @@ label.custom-color-btn:focus-within {
   transform: translateY(-2px);
 }
 
+/* Homemade stamps */
+.make-stamp-btn {
+  border-style: dashed;
+  border-color: #16a34a;
+  background: #f0fdf4;
+  color: #14532d;
+  box-shadow: 0 3px 0 #86efac;
+}
+.make-stamp-btn:hover { background: #dcfce7; }
+.make-stamp-plus {
+  height: 36px;
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 34px;
+}
+
+.my-stamp {
+  position: relative;
+  flex-shrink: 0;
+}
+.my-stamp .context-item-btn { min-width: 92px; padding-right: 26px; }
+.my-stamp img {
+  width: 48px;
+  height: 36px;
+  object-fit: contain;
+}
+.my-stamp-del {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.my-stamp-del:hover { background: #fecaca; }
+.my-stamp .is-active + .my-stamp-del { transform: translateY(-2px); }
+
+.stamp-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 210px;
+  margin: 14px 0 0;
+  padding: 12px;
+  border-radius: 18px;
+  border: 2px dashed var(--border-warm);
+  background-color: #ffffff;
+  background-image: radial-gradient(#e6d5bc 1.6px, transparent 1.7px);
+  background-size: 16px 16px;
+}
+.stamp-preview img,
+.stamp-preview canvas {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.stamp-text { margin: 12px 0 16px; }
+.stamp-new-page { margin: 16px auto 0; }
+
 .palette-row {
   display: flex;
   align-items: center;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KidPaint — First Art Studio</title>
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -404,8 +404,36 @@
     </div>
   </div>
 
-  <script src="sound.js?v=2"></script>
-  <script src="art-library.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <!-- MAKE MY OWN STAMP -->
+  <div id="modal-make-stamp" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="make-stamp-title">
+    <div class="modal-card modal-sm">
+      <h2 id="make-stamp-title">Make this a stamp?</h2>
+      <div id="make-stamp-preview" class="stamp-preview"></div>
+      <p id="make-stamp-text" class="modal-body-text stamp-text"></p>
+      <div class="modal-actions-row">
+        <button id="btn-stamp-cancel" class="toy-btn btn-white btn-lg" type="button">Not Yet</button>
+        <button id="btn-stamp-make" class="toy-btn btn-green btn-lg" type="button">Make It!</button>
+      </div>
+      <button id="btn-stamp-new-page" class="toy-btn btn-blue stamp-new-page" type="button">Draw One on a New Page</button>
+    </div>
+  </div>
+
+  <!-- DELETE MY STAMP (asks first) -->
+  <div id="modal-delete-stamp" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="delete-stamp-title">
+    <div class="modal-card modal-sm">
+      <h2 id="delete-stamp-title">Throw this stamp away?</h2>
+      <div id="delete-stamp-preview" class="stamp-preview"></div>
+      <p class="modal-body-text stamp-text">Pictures you already made with it will stay the same.</p>
+      <div class="modal-actions-row">
+        <button id="btn-stamp-keep" class="toy-btn btn-green btn-lg" type="button">Keep It</button>
+        <button id="btn-stamp-delete" class="toy-btn btn-red btn-lg" type="button">Throw Away</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="sound.js?v=3"></script>
+  <script src="art-library.js?v=3"></script>
+  <script src="my-stamps.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

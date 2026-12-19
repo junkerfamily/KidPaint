@@ -111,6 +111,9 @@
   const modalNewPage = document.getElementById('modal-new-page');
   const modalPages = document.getElementById('modal-pages');
   const modalClear = document.getElementById('modal-clear');
+  const modalMakeStamp = document.getElementById('modal-make-stamp');
+  const modalDeleteStamp = document.getElementById('modal-delete-stamp');
+  const allModals = [modalNewPage, modalPages, modalClear, modalMakeStamp, modalDeleteStamp];
   const pagesGallery = document.getElementById('pages-gallery');
 
   // Helper: active drawing color (advances hue when rainbow is active)
@@ -514,6 +517,8 @@
   function drawItemToContext(ctx, item) {
     if (item.type === 'shape') {
       window.KidArt.drawShape(ctx, item.id, item.x, item.y, item.size, item.color, item.filled, item.rotation, item.sx, item.sy);
+    } else if (item.type === 'sticker' && window.KidStamps.has(item.id)) {
+      window.KidStamps.draw(ctx, item.id, item.x, item.y, item.size, item.rotation, item.sx, item.sy);
     } else if (item.type === 'sticker') {
       window.KidArt.drawSticker(ctx, item.id, item.x, item.y, item.size, item.color, item.rotation, item.sx, item.sy);
     }
@@ -1149,6 +1154,130 @@
     });
   }
 
+  function pickStamp(id) {
+    state.stickerId = id;
+    if (state.activeItem && state.activeItem.type === 'sticker') {
+      state.activeItem.id = id;
+      renderOverlay();
+    }
+    buildContextTray();
+    updateUI();
+    window.KidSound.click();
+  }
+
+  // ---------------- HOMEMADE STAMPS ----------------
+  let stampDraft = null; // the cut-out drawing waiting for "Make It!"
+  let stampToDelete = null;
+
+  function buildMakeStampTile() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'context-item-btn make-stamp-btn';
+    btn.title = 'Turn your drawing into a stamp';
+    const plus = document.createElement('span');
+    plus.className = 'make-stamp-plus';
+    plus.setAttribute('aria-hidden', 'true');
+    plus.textContent = '+';
+    const lbl = document.createElement('span');
+    lbl.textContent = 'Make My Own';
+    btn.append(plus, lbl);
+    btn.addEventListener('click', openMakeStamp);
+    return btn;
+  }
+
+  function buildMyStampTile(st) {
+    const wrap = document.createElement('div');
+    wrap.className = 'my-stamp';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'context-item-btn';
+    if (state.stickerId === st.id) btn.classList.add('is-active');
+    const img = document.createElement('img');
+    img.src = st.dataUrl;
+    img.alt = '';
+    const lbl = document.createElement('span');
+    lbl.textContent = st.name;
+    btn.append(img, lbl);
+    btn.addEventListener('click', () => pickStamp(st.id));
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'my-stamp-del';
+    del.textContent = '✕';
+    del.title = `Throw away ${st.name}`;
+    del.setAttribute('aria-label', del.title);
+    del.addEventListener('click', () => {
+      stampToDelete = st;
+      const big = document.createElement('img');
+      big.src = st.dataUrl;
+      big.alt = st.name;
+      document.getElementById('delete-stamp-preview').replaceChildren(big);
+      openModal(modalDeleteStamp);
+      window.KidSound.click();
+    });
+    wrap.append(btn, del);
+    return wrap;
+  }
+
+  function openMakeStamp() {
+    commitActiveItem(true); // a shape still being placed is part of the drawing
+    const full = window.KidStamps.list().length >= window.KidStamps.MAX_STAMPS;
+    stampDraft = full ? null : window.KidStamps.cutOut(paintCanvas, hexToRgba(currentPage()?.bgColor || '#FFFFFF'));
+
+    const title = document.getElementById('make-stamp-title');
+    const text = document.getElementById('make-stamp-text');
+    const preview = document.getElementById('make-stamp-preview');
+    if (full) {
+      title.textContent = 'Your stamp box is full!';
+      text.textContent = 'Tap the ✕ on one of your stamps to make room for a new one.';
+    } else if (stampDraft) {
+      title.textContent = 'Make this a stamp?';
+      text.textContent = 'This is everything on your page.';
+      preview.replaceChildren(stampDraft);
+    } else {
+      title.textContent = 'Draw your stamp first!';
+      text.textContent = 'Draw anything you like on the page, then come back and tap Make My Own.';
+    }
+    preview.classList.toggle('hidden', !stampDraft);
+    document.getElementById('btn-stamp-make').classList.toggle('hidden', !stampDraft);
+    document.getElementById('btn-stamp-new-page').classList.toggle('hidden', !stampDraft);
+    document.getElementById('btn-stamp-cancel').textContent = stampDraft ? 'Not Yet' : 'OK!';
+    openModal(modalMakeStamp);
+    window.KidSound.click();
+  }
+
+  async function makeStamp() {
+    if (!stampDraft) return;
+    const draft = stampDraft;
+    stampDraft = null; // a second quick tap does nothing
+    const { stamp, saved } = await window.KidStamps.add(draft);
+    closeAllModals();
+    if (state.tool !== 'sticker') setTool('sticker');
+    state.stickerId = stamp.id;
+    buildContextTray();
+    contextTray.scrollLeft = 0;
+    updateUI();
+    hintText.textContent = saved
+      ? 'Your stamp is ready! Tap the page to use it!'
+      : 'Your stamp is ready! (It will go away when you close KidPaint.)';
+    window.KidSound.sparkle();
+  }
+
+  async function deleteStamp() {
+    const st = stampToDelete;
+    if (!st) return;
+    stampToDelete = null;
+    // One that's still being placed stays on the page
+    if (state.activeItem && state.activeItem.id === st.id) commitActiveItem(true);
+    if (state.stickerId === st.id) state.stickerId = 'smile';
+    const gone = window.KidStamps.remove(st.id);
+    closeAllModals();
+    buildContextTray();
+    updateUI();
+    window.KidSound.clear();
+    await gone;
+  }
+
   function buildContextTray() {
     contextTray.innerHTML = '';
     if (state.tool === 'shape') {
@@ -1180,6 +1309,8 @@
       });
     } else if (state.tool === 'sticker') {
       contextTray.classList.remove('hidden');
+      contextTray.appendChild(buildMakeStampTile());
+      window.KidStamps.list().forEach((st) => contextTray.appendChild(buildMyStampTile(st)));
       window.KidArt.STICKERS.forEach((st) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1192,16 +1323,7 @@
         lbl.textContent = st.label;
         btn.appendChild(icon);
         btn.appendChild(lbl);
-        btn.addEventListener('click', () => {
-          state.stickerId = st.id;
-          if (state.activeItem && state.activeItem.type === 'sticker') {
-            state.activeItem.id = st.id;
-            renderOverlay();
-          }
-          buildContextTray();
-          updateUI();
-          window.KidSound.click();
-        });
+        btn.addEventListener('click', () => pickStamp(st.id));
         contextTray.appendChild(btn);
       });
     } else {
@@ -1357,10 +1479,13 @@
     if (state.activeItem) {
       easyMainIcon.textContent = '✓';
       easyMainLabel.textContent = 'Keep Shape!';
-      easyPadSub.textContent = 'Move, resize, or tap a color!';
+      const homemade = window.KidStamps.has(state.activeItem.id); // keeps the colors it was drawn with
+      easyPadSub.textContent = homemade ? 'Move, stretch, or turn it!' : 'Move, resize, or tap a color!';
       dpadLabel.textContent = 'Move Shape';
       spotLabel.textContent = 'Move to Spot';
-      hintText.textContent = 'Tap arrows to move, tap any color to change it, or press ✓ Keep!';
+      hintText.textContent = homemade
+        ? 'Tap arrows to move, + and − to stretch, or press ✓ Keep!'
+        : 'Tap arrows to move, tap any color to change it, or press ✓ Keep!';
     } else if (state.tool === 'shape') {
       easyMainIcon.textContent = '＋';
       easyMainLabel.textContent = 'Add Shape!';
@@ -1415,9 +1540,7 @@
   }
 
   function closeAllModals() {
-    modalNewPage.classList.add('hidden');
-    modalPages.classList.add('hidden');
-    modalClear.classList.add('hidden');
+    allModals.forEach((m) => m.classList.add('hidden'));
   }
 
   // ---------------- EVENT WIRING ----------------
@@ -1654,6 +1777,18 @@
       window.KidSound.click();
     });
 
+    // Homemade stamps
+    document.getElementById('btn-stamp-cancel').addEventListener('click', closeAllModals);
+    document.getElementById('btn-stamp-make').addEventListener('click', makeStamp);
+    document.getElementById('btn-stamp-new-page').addEventListener('click', () => {
+      closeAllModals();
+      createNewPage({});
+      setTool('brush');
+      hintText.textContent = 'Draw your stamp here! Then tap Stamps and Make My Own.';
+    });
+    document.getElementById('btn-stamp-keep').addEventListener('click', closeAllModals);
+    document.getElementById('btn-stamp-delete').addEventListener('click', deleteStamp);
+
     // Width / height buttons on the selection box
     stretchBtns.narrower.addEventListener('click', () => stretchActive('sx', -STRETCH_STEP));
     stretchBtns.wider.addEventListener('click', () => stretchActive('sx', STRETCH_STEP));
@@ -1678,7 +1813,7 @@
     document.getElementById('magic-bg').addEventListener('click', magicPaintWholePage);
 
     // Close modals when clicking backdrop
-    [modalNewPage, modalPages, modalClear].forEach((m) => {
+    allModals.forEach((m) => {
       m.addEventListener('click', (e) => {
         if (e.target === m) closeAllModals();
       });
@@ -1688,7 +1823,7 @@
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') return;
 
-      const modalOpen = !modalNewPage.classList.contains('hidden') || !modalPages.classList.contains('hidden') || !modalClear.classList.contains('hidden');
+      const modalOpen = allModals.some((m) => !m.classList.contains('hidden'));
       if (e.key === 'Escape') {
         if (modalOpen) closeAllModals();
         else if (state.activeItem) commitActiveItem(true);
@@ -1789,4 +1924,7 @@
   }
 
   init();
+  window.KidStamps.load().then(() => {
+    if (state.tool === 'sticker') buildContextTray();
+  });
 })();
