@@ -44,6 +44,7 @@
 
     // Paint Buddy cursor for Easy Buttons mode
     buddy: { x: 600, y: 400 },
+    mouse: null, // where the mouse is over the page (null for touch, or when it's elsewhere)
 
     // Active floating shape/sticker that kids can move/resize/recolor with buttons
     activeItem: null, // { type: 'shape'|'sticker', id, x, y, size, sx, sy, color, filled, rotation } (sx/sy = width/height stretch)
@@ -744,6 +745,81 @@
   }
 
   // ---------------- OVERLAY RENDER (Buddy cursor + active item selection) ----------------
+  // The target is big while it's still, so it's easy to spot, and small while it moves
+  const spot = { x: 600, y: 400, still: true, grow: 1, timer: 0, frame: 0 };
+  const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function animateTarget() {
+    if (spot.frame) return;
+    const step = () => {
+      spot.frame = 0;
+      const goal = spot.still ? 1 : 0;
+      const speed = lessMotion.matches ? 1 : spot.still ? 0.09 : 0.3;
+      spot.grow = goal > spot.grow ? Math.min(goal, spot.grow + speed) : Math.max(goal, spot.grow - speed);
+      renderOverlay();
+      if (spot.grow !== goal) animateTarget();
+    };
+    spot.frame = requestAnimationFrame(step);
+  }
+
+  function drawTarget({ x, y }) {
+    if (Math.hypot(x - spot.x, y - spot.y) > 0.5) {
+      spot.x = x;
+      spot.y = y;
+      spot.still = false;
+      clearTimeout(spot.timer);
+      spot.timer = setTimeout(() => {
+        spot.still = true;
+        animateTarget();
+      }, 350);
+      animateTarget();
+    }
+
+    const px = CANVAS_W / (overlayCanvas.clientWidth || CANVAS_W); // canvas units per screen pixel
+    const isItemTool = state.tool === 'shape' || state.tool === 'sticker';
+    const toolSize = isItemTool ? 28 : Math.max(14, (SIZES[state.sizeKey][state.tool] || 22) / 2 + 6);
+    const small = Math.max(toolSize, 9 * px);
+    // Radius grows with the screen: about 34 pixels on a phone or iPad, 70 on a big iMac
+    const big = Math.max(small, 34 * px, CANVAS_W * 0.044);
+    const ease = spot.grow * spot.grow * (3 - 2 * spot.grow);
+    const ring = small + (big - small) * ease;
+    const line = 2 * px + ring * 0.085 * ease;
+    const color = state.stickyDown ? '#7E22CE' : '#DB2777';
+
+    const trace = () => {
+      overlayCtx.beginPath();
+      overlayCtx.arc(0, 0, ring, 0, Math.PI * 2);
+      const from = ring - (3 + 5 * ease) * px;
+      const to = ring + (3 + 9 * ease) * px;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+        overlayCtx.moveTo(dx * from, dy * from);
+        overlayCtx.lineTo(dx * to, dy * to);
+      });
+      overlayCtx.stroke();
+    };
+
+    overlayCtx.save();
+    overlayCtx.translate(x, y);
+    overlayCtx.lineCap = 'round';
+    // White underneath, so it shows up on any color
+    overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    overlayCtx.lineWidth = line + 3 * px;
+    trace();
+    overlayCtx.strokeStyle = color;
+    overlayCtx.lineWidth = line;
+    trace();
+
+    // Inner dot showing selected color
+    overlayCtx.beginPath();
+    overlayCtx.arc(0, 0, (3 + 6 * ease) * px, 0, Math.PI * 2);
+    overlayCtx.fillStyle = state.tool === 'eraser' ? '#FFFFFF' : state.isRainbow ? '#A855F7' : state.color;
+    overlayCtx.fill();
+    overlayCtx.lineWidth = 2 * px;
+    overlayCtx.strokeStyle = '#1F2937';
+    overlayCtx.stroke();
+    overlayCtx.restore();
+  }
+
   function renderOverlay() {
     overlayCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
@@ -774,47 +850,13 @@
         overlayCtx.stroke();
       });
       overlayCtx.restore();
-    } else if (state.easyMode || state.stickyDown) {
-      // Draw cheerful Paint Buddy target cursor
-      const { x, y } = state.buddy;
-      const toolSize =
-        state.tool === 'shape' || state.tool === 'sticker'
-          ? 28
-          : Math.max(14, (SIZES[state.sizeKey][state.tool] || 22) / 2 + 6);
+    }
 
-      overlayCtx.save();
-      overlayCtx.translate(x, y);
-
-      // Soft outer glow
-      overlayCtx.beginPath();
-      overlayCtx.arc(0, 0, toolSize + 8, 0, Math.PI * 2);
-      overlayCtx.strokeStyle = state.stickyDown ? 'rgba(147, 51, 234, 0.85)' : 'rgba(236, 72, 153, 0.78)';
-      overlayCtx.lineWidth = 4;
-      overlayCtx.setLineDash([8, 6]);
-      overlayCtx.stroke();
-      overlayCtx.setLineDash([]);
-
-      // Inner dot showing selected color
-      overlayCtx.beginPath();
-      overlayCtx.arc(0, 0, Math.min(14, Math.max(7, toolSize * 0.4)), 0, Math.PI * 2);
-      overlayCtx.fillStyle = state.tool === 'eraser' ? '#FFFFFF' : state.isRainbow ? '#A855F7' : state.color;
-      overlayCtx.fill();
-      overlayCtx.lineWidth = 3;
-      overlayCtx.strokeStyle = '#1F2937';
-      overlayCtx.stroke();
-
-      // Tiny crosshair ticks so target spot is unmistakable
-      const tick = toolSize + 18;
-      overlayCtx.strokeStyle = state.stickyDown ? '#7E22CE' : '#DB2777';
-      overlayCtx.lineWidth = 3;
-      overlayCtx.beginPath();
-      overlayCtx.moveTo(-tick, 0); overlayCtx.lineTo(-toolSize - 2, 0);
-      overlayCtx.moveTo(toolSize + 2, 0); overlayCtx.lineTo(tick, 0);
-      overlayCtx.moveTo(0, -tick); overlayCtx.lineTo(0, -toolSize - 2);
-      overlayCtx.moveTo(0, toolSize + 2); overlayCtx.lineTo(0, tick);
-      overlayCtx.stroke();
-
-      overlayCtx.restore();
+    // Only one target shows at a time: around the mouse while it's over the page, else the Paint Buddy
+    if (state.mouse) {
+      if (!hitTestActiveItem(state.mouse)) drawTarget(state.mouse);
+    } else if (!state.activeItem && (state.easyMode || state.stickyDown)) {
+      drawTarget(state.buddy);
     }
 
     // Show/hide floating mini action bar
@@ -839,6 +881,7 @@
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     paintCanvas.setPointerCapture(e.pointerId);
     const pt = getCanvasPoint(e);
+    state.mouse = e.pointerType === 'mouse' ? pt : null;
     state.buddy = { x: pt.x, y: pt.y };
     state.hasMoved = false;
 
@@ -914,6 +957,7 @@
 
   paintCanvas.addEventListener('pointermove', (e) => {
     const pt = getCanvasPoint(e);
+    if (e.pointerType === 'mouse') state.mouse = pt;
 
     // Sticky brush: moves smoothly with NO button held!
     if (state.stickyBrush && state.stickyDown && !['fill', 'shape', 'sticker'].includes(state.tool)) {
@@ -927,9 +971,8 @@
     }
 
     if (!state.isDrawing) {
-      if (state.easyMode && !state.activeItem) {
-        // Gentle hover update disabled so arrows keep buddy steady unless dragging/tapping
-      }
+      // Just hovering: the target follows the mouse, while the Paint Buddy stays put for the arrows
+      if (state.mouse) renderOverlay();
       return;
     }
 
@@ -974,6 +1017,11 @@
 
   paintCanvas.addEventListener('pointerup', endPointerStroke);
   paintCanvas.addEventListener('pointercancel', endPointerStroke);
+  paintCanvas.addEventListener('pointerleave', () => {
+    if (!state.mouse) return;
+    state.mouse = null;
+    renderOverlay();
+  });
 
   // ---------------- EASY BUTTON ACTIONS ----------------
   function performMainEasyAction() {
@@ -1925,7 +1973,7 @@
     }
     canvasFrame.style.width = `${Math.floor(w)}px`;
     canvasFrame.style.height = `${Math.floor(h)}px`;
-    placeStretchButtons();
+    renderOverlay(); // the target and stretch buttons are sized in screen pixels
   }
 
   // Older Safari ignores gaps between flex items, so styles.css spaces them another way
