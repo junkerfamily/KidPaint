@@ -35,6 +35,7 @@
     shapeId: 'star',
     shapePicked: true, // a picked shape places once, then has to be picked again (stamps keep stamping)
     shapeSticky: false, // Sticky button: keep adding the picked shape, one per tap
+    lastShape: null, // how the last shape was left { id, size, sx, sy, rotation }, for Sticky to repeat
     shapeFilled: true,
     stickerId: 'smile',
     easyMode: true,
@@ -542,6 +543,10 @@
       filled: state.shapeFilled,
       rotation: 0,
     };
+    // Sticky repeats the last shape just as it was left, so a stretched box makes a row of bricks
+    if (type === 'shape' && state.shapeSticky && state.lastShape && state.lastShape.id === id) {
+      Object.assign(item, state.lastShape);
+    }
     state.activeItem = item;
     state.buddy = { x: item.x, y: item.y };
     if (type === 'shape') setShapePicked(true);
@@ -567,7 +572,11 @@
   function commitActiveItem(saveUndo = true) {
     if (!state.activeItem) return;
     drawItemToContext(paintCtx, state.activeItem);
-    if (state.activeItem.type === 'shape') setShapePicked(state.shapeSticky); // one per pick, unless Sticky is on
+    if (state.activeItem.type === 'shape') {
+      const { id, size, sx, sy, rotation } = state.activeItem;
+      state.lastShape = { id, size, sx, sy, rotation };
+      setShapePicked(state.shapeSticky); // one per pick, unless Sticky is on
+    }
     state.activeItem = null;
     if (saveUndo) {
       pushHistory();
@@ -920,6 +929,12 @@
       const id = state.tool === 'shape' ? state.shapeId : state.stickerId;
       createActiveItem(state.tool, id, pt.x, pt.y);
       state.isDrawing = true;
+      if (state.tool === 'shape' && state.shapeSticky && state.lastShape) {
+        // A repeated shape keeps its size, so a wobbly tap or a drag slides it into place
+        state.dragMode = 'move-item';
+        state.itemDragOffset = { x: pt.x - state.activeItem.x, y: pt.y - state.activeItem.y };
+        return;
+      }
       state.dragMode = 'place-item';
       state.dragStart = pt;
       return;
@@ -1415,6 +1430,7 @@
         btn.addEventListener('click', () => {
           // With Sticky on, the last shape is done: set it down and start on the new one
           if (state.shapeSticky) commitActiveItem(true);
+          state.lastShape = null; // a fresh pick starts out plain
           state.shapeId = s.id;
           state.shapePicked = true;
           // If a shape is already active and kid picks another shape, swap it right away!
@@ -1544,6 +1560,7 @@
   function setTool(tool) {
     if (state.tool !== tool) {
       commitActiveItem(true);
+      state.lastShape = null;
       state.shapeSticky = false; // so Sticky never surprises anyone later
     }
     state.tool = tool;
@@ -1697,6 +1714,8 @@
         if (state.activeItem) {
           state.activeItem.size = SIZES[state.sizeKey].item;
           renderOverlay();
+        } else if (state.lastShape) {
+          state.lastShape.size = SIZES[state.sizeKey].item;
         }
         updateUI();
         window.KidSound.click();
@@ -1845,6 +1864,7 @@
         const i = order.indexOf(state.sizeKey);
         const next = clamp(i + (delta > 0 ? 1 : -1), 0, 2);
         state.sizeKey = order[next];
+        if (state.lastShape) state.lastShape.size = SIZES[state.sizeKey].item;
         updateUI();
         window.KidSound.click();
       }
