@@ -2027,6 +2027,28 @@
     renderOverlay(); // the target and stretch buttons are sized in screen pixels
   }
 
+  // ---------------- ROOM FOR THE MAC'S DOCK ----------------
+  // In full screen the Dock slides up over the bottom of the page whenever the mouse touches
+  // the edge, and a page can't stop it. So leave a strip there for it to cover instead of the colors.
+  let dockHeight = 80; // a typical Dock, until we can tell how tall this one is
+
+  function leaveRoomForDock() {
+    const mac = /^Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1); // iPads say they're Macs too
+    let room = 0;
+    if (mac) {
+      // While the Dock is showing, the space it takes up tells us its height
+      const menuBar = screen.availTop > 0 && screen.availTop < 60 ? screen.availTop : 25;
+      const taken = screen.height - screen.availHeight - menuBar;
+      if (taken > 20 && taken < 200) dockHeight = taken;
+      const dockOnSide = screen.width - screen.availWidth > 20;
+      // Full screen, or as good as: with the Dock showing, a window can't get this tall.
+      // (The 40 is for Macs with a camera notch, where full screen stops just below it.)
+      const fullScreen = !!document.fullscreenElement || window.outerHeight >= screen.height - 40;
+      if (fullScreen && !dockOnSide) room = clamp(dockHeight + 8, 60, 130);
+    }
+    document.querySelector('.app-shell').style.paddingBottom = room ? `${room}px` : '';
+  }
+
   // Older Safari ignores gaps between flex items, so styles.css spaces them another way
   function checkFlexGap() {
     const box = document.createElement('div');
@@ -2041,6 +2063,11 @@
   // ---------------- BOOTSTRAP ----------------
   function init() {
     checkFlexGap();
+    leaveRoomForDock();
+    window.addEventListener('resize', () => {
+      leaveRoomForDock();
+      setTimeout(leaveRoomForDock, 700); // again once the full-screen animation has finished
+    });
     buildColorPalette();
     buildNewPageModal();
     wireEvents();
