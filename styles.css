@@ -954,6 +954,70 @@ label.custom-color-btn:focus-within {
   background: conic-gradient(#ef4444, #f97316, #facc15, #22c55e, #3b82f6, #a855f7, #ec4899, #ef4444);
 }
 
+/* The shade in use, as a dot on the color it came from */
+.color-swatch.has-shade::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid #fff;
+  background: var(--shade);
+  box-shadow: 0 0 0 1.5px #2d231a;
+}
+
+/* More shades: pops up above the color bar */
+.shade-bar {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  padding: 9px 7px;
+  border-radius: 999px;
+  border: 2px solid var(--border-warm);
+  background: #fffdf7;
+  box-shadow: 0 8px 24px rgba(45, 35, 26, 0.24);
+  animation: shade-pop 0.16s ease-out;
+}
+.shade-bar::after {
+  content: '';
+  position: absolute;
+  left: var(--tip, 50%);
+  bottom: -9px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: #fffdf7;
+  border: solid var(--border-warm);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+@keyframes shade-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shade-bar { animation: none; }
+}
+.shade-swatch {
+  width: 42px;
+  height: 42px;
+  margin: 0 4px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(45, 35, 26, 0.16);
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+.shade-swatch:hover { transform: scale(1.09); }
+.shade-swatch.is-active {
+  border: 4px solid #2d231a;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #3b82f6;
+}
+.color-swatch,
+.shade-swatch { -webkit-touch-callout: none; }
+
 .custom-color-btn {
   width: 44px;
   height: 44px;
@@ -1356,6 +1420,7 @@ label.custom-color-btn:focus-within {
   .hint-banner,
   .active-item-bar,
   .stretch-btn,
+  .shade-bar,
   .modal-backdrop,
   #overlay-canvas {
     display: none !important;

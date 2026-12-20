@@ -110,6 +110,7 @@
   };
   const contextTray = document.getElementById('context-tray');
   const colorPaletteEl = document.getElementById('color-palette');
+  const shadeBar = document.getElementById('shade-bar');
   const customColorInput = document.getElementById('custom-color-input');
 
   const modalNewPage = document.getElementById('modal-new-page');
@@ -1223,27 +1224,141 @@
         btn.style.background = c.value;
         if (c.id === 'white') btn.classList.add('swatch-white');
       }
-      btn.addEventListener('click', () => {
-        if (c.value === 'rainbow') {
-          state.isRainbow = true;
-        } else {
-          state.isRainbow = false;
-          state.color = c.value;
-          customColorInput.value = c.value;
-        }
-        // Recolor floating shape immediately for instant joy!
-        if (state.activeItem) {
-          state.activeItem.color = getStrokeColor(true);
-          renderOverlay();
-        }
-        if (state.tool === 'eraser') {
-          setTool('brush');
-        } else {
-          updateUI();
-        }
-        window.KidSound.click();
-      });
+      if (c.shades) wireShades(btn, c);
+      else btn.addEventListener('click', () => pickColor(c.value));
       colorPaletteEl.appendChild(btn);
+    });
+  }
+
+  function pickColor(value) {
+    state.isRainbow = value === 'rainbow';
+    if (!state.isRainbow) {
+      state.color = value;
+      customColorInput.value = value.toLowerCase();
+    }
+    // Recolor floating shape immediately for instant joy!
+    if (state.activeItem) {
+      state.activeItem.color = getStrokeColor(true);
+      renderOverlay();
+    }
+    if (state.tool === 'eraser') {
+      setTool('brush');
+    } else {
+      updateUI();
+    }
+    window.KidSound.click();
+  }
+
+  // ---------------- MORE SHADES ----------------
+  // Lingering on a color means "close, but not quite": offer 7 similar ones just above it.
+  // A mouse lingers by resting on the color, a finger by holding it.
+  const SHADE_HOVER_MS = 650;
+  const SHADE_AFTER_CLICK_MS = 1200; // they just chose this one, so be in less of a hurry
+  const SHADE_HOLD_MS = 450;
+  const SHADE_LEAVE_MS = 450; // time to get from the color up to its shades
+  let shadesFor = null; // the color whose shades are showing
+  let shadesByTouch = false;
+  let shadesScroll = 0; // where the color bar was scrolled to when they opened
+  let shadeOpenTimer = 0;
+  let shadeCloseTimer = 0;
+
+  function wireShades(btn, c) {
+    let held = false;
+    const openIn = (ms) => {
+      clearTimeout(shadeOpenTimer);
+      shadeOpenTimer = setTimeout(() => openShades(btn, c, false), ms);
+    };
+    btn.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (shadesFor === c) clearTimeout(shadeCloseTimer);
+      else openIn(SHADE_HOVER_MS);
+    });
+    btn.addEventListener('pointerdown', (e) => {
+      held = false;
+      clearTimeout(shadeOpenTimer);
+      if (e.pointerType === 'mouse') return;
+      shadeOpenTimer = setTimeout(() => {
+        // A slow press still picks the color, then offers the shades too
+        held = true;
+        pickColor(c.value);
+        openShades(btn, c, true);
+      }, SHADE_HOLD_MS);
+    });
+    btn.addEventListener('pointerup', (e) => {
+      clearTimeout(shadeOpenTimer);
+      if (e.pointerType === 'mouse' && shadesFor !== c) openIn(SHADE_AFTER_CLICK_MS);
+    });
+    btn.addEventListener('pointercancel', () => clearTimeout(shadeOpenTimer));
+    btn.addEventListener('pointerleave', (e) => {
+      clearTimeout(shadeOpenTimer);
+      if (e.pointerType !== 'touch' && shadesFor === c && !shadesByTouch) closeShadesSoon();
+    });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault()); // holding a finger down can open a menu
+    btn.addEventListener('click', () => {
+      if (!held) pickColor(c.value);
+      held = false;
+    });
+  }
+
+  function openShades(btn, c, byTouch) {
+    clearTimeout(shadeCloseTimer);
+    shadesFor = c;
+    shadesByTouch = byTouch;
+    shadesScroll = colorPaletteEl.parentElement.scrollLeft;
+    shadeBar.innerHTML = '';
+    shadeBar.setAttribute('aria-label', `More like ${c.label}`);
+    c.shades.forEach((value, i) => {
+      const shade = document.createElement('button');
+      shade.type = 'button';
+      shade.className = 'shade-swatch';
+      shade.dataset.color = value;
+      shade.style.background = value;
+      shade.setAttribute('aria-label', `${c.label} shade ${i + 1}`);
+      shade.addEventListener('click', () => {
+        pickColor(value);
+        if (shadesByTouch) closeShadesSoon(); // a mouse closes it by moving away
+      });
+      shadeBar.appendChild(shade);
+    });
+    shadeBar.classList.remove('hidden');
+    markColors();
+
+    // Just above the color bar, centered on the color but never off the screen
+    const at = btn.getBoundingClientRect();
+    const row = colorPaletteEl.parentElement.getBoundingClientRect();
+    const w = shadeBar.offsetWidth;
+    const middle = at.left + at.width / 2;
+    const left = clamp(middle - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
+    shadeBar.style.left = `${left}px`;
+    shadeBar.style.top = `${row.top - shadeBar.offsetHeight - 10}px`;
+    shadeBar.style.setProperty('--tip', `${clamp(middle - left, 22, w - 22)}px`);
+  }
+
+  function closeShades() {
+    clearTimeout(shadeOpenTimer);
+    clearTimeout(shadeCloseTimer);
+    shadesFor = null;
+    shadeBar.classList.add('hidden');
+  }
+
+  function closeShadesSoon() {
+    clearTimeout(shadeCloseTimer);
+    shadeCloseTimer = setTimeout(closeShades, SHADE_LEAVE_MS);
+  }
+
+  // Ring the color in use. For a shade, ring the color it came from and show the shade as a dot on it.
+  function markColors() {
+    const now = state.isRainbow ? 'rainbow' : state.color.toLowerCase();
+    const isNow = (value) => value.toLowerCase() === now;
+    window.KidArt.COLORS.forEach((c, i) => {
+      const sw = colorPaletteEl.children[i];
+      const shade = (c.shades || []).find(isNow);
+      sw.classList.toggle('is-active', isNow(c.value) || !!shade);
+      sw.classList.toggle('has-shade', !!shade);
+      sw.style.setProperty('--shade', shade || 'transparent');
+    });
+    shadeBar.querySelectorAll('.shade-swatch').forEach((sw) => {
+      sw.classList.toggle('is-active', isNow(sw.dataset.color));
     });
   }
 
@@ -1588,10 +1703,7 @@
     });
 
     // Color swatches
-    document.querySelectorAll('.color-swatch').forEach((sw) => {
-      const match = state.isRainbow ? sw.dataset.color === 'rainbow' : sw.dataset.color.toLowerCase() === state.color.toLowerCase();
-      sw.classList.toggle('is-active', match);
-    });
+    markColors();
 
     // Easy Mode toggle & panel visibility
     btnEasyMode.classList.toggle('is-on', state.easyMode);
@@ -1723,6 +1835,25 @@
     });
 
     // Custom color picker
+    // Shades stay open while the mouse is on them, and close when anything else is tapped
+    shadeBar.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch') return;
+      clearTimeout(shadeOpenTimer);
+      clearTimeout(shadeCloseTimer);
+    });
+    shadeBar.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') closeShadesSoon();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (shadesFor && !shadeBar.contains(e.target) && !colorPaletteEl.contains(e.target)) closeShades();
+    }, true);
+    const paletteRow = colorPaletteEl.parentElement;
+    paletteRow.addEventListener('scroll', () => {
+      // A picked color swells a little, which can shift the row by a hair: that's not scrolling
+      if (shadesFor && Math.abs(paletteRow.scrollLeft - shadesScroll) > 6) closeShades();
+    });
+    window.addEventListener('resize', closeShades);
+
     customColorInput.addEventListener('input', (e) => {
       state.isRainbow = false;
       state.color = e.target.value;
@@ -1973,6 +2104,7 @@
       const modalOpen = allModals.some((m) => !m.classList.contains('hidden'));
       if (e.key === 'Escape') {
         if (modalOpen) closeAllModals();
+        else if (shadesFor) closeShades();
         else if (state.activeItem) commitActiveItem(true);
         return;
       }
