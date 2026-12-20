@@ -77,7 +77,7 @@
 
   async function remove(id) {
     stamps = stamps.filter((s) => s.id !== id);
-    images.delete(id);
+    // Its picture stays loaded, for any copies already on a page that get picked up again
     try {
       await withStore('readwrite', (s) => s.delete(id));
     } catch (err) {

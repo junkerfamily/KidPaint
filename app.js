@@ -51,6 +51,11 @@
     // Active floating shape/sticker that kids can move/resize/recolor with buttons
     activeItem: null, // { type: 'shape'|'sticker', id, x, y, size, sx, sy, color, filled, rotation } (sx/sy = width/height stretch)
 
+    // Shapes and stamps already set down, bottom to top. They can be picked up again until
+    // something is painted, filled or erased, which merges them into the picture.
+    placed: [],
+    justPicked: false, // a shape or stamp was just chosen below, so the next tap adds it, even on top of another
+
     // Pointer interaction tracking
     isDrawing: false,
     lastPt: null,
@@ -200,10 +205,18 @@
     return paintCanvas.toDataURL('image/png');
   }
 
-  function syncCurrentPageData() {
+  // Placed shapes are kept with their page too, but only until KidPaint closes (see saveToStorage)
+  function rememberPage(picture = takePicture()) {
     const p = currentPage();
     if (!p) return;
-    p.dataUrl = snapshotCanvas();
+    p.dataUrl = picture.dataUrl;
+    p.base = picture.base;
+    p.placed = picture.placed;
+  }
+
+  function syncCurrentPageData(picture) {
+    if (!currentPage()) return;
+    rememberPage(picture);
     saveToStorage();
     updatePageBadge();
   }
@@ -212,27 +225,47 @@
     pageCountBadge.textContent = String(state.pages.length);
   }
 
-  function drawImageToCanvas(dataUrl, done) {
-    const img = new Image();
-    img.onload = () => {
-      paintCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-      paintCtx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
+  // A picture is the finished page, plus what's needed to pick its shapes up again:
+  // the page without them (base) and the shapes themselves (placed).
+  function takePicture() {
+    const dataUrl = snapshotCanvas();
+    return { dataUrl, base: state.placed.length ? baseUrl : null, placed: state.placed };
+  }
+
+  let showing = 0;
+  function showPicture(picture, done) {
+    const turn = ++showing;
+    const hasPlaced = Boolean(picture.base && picture.placed && picture.placed.length);
+    const load = (url) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    Promise.all([load(picture.dataUrl), hasPlaced ? load(picture.base) : null]).then(([img, base]) => {
+      if (turn !== showing) return; // a newer picture is on its way
+      if (img) {
+        paintCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+        paintCtx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
+      } else {
+        paintCtx.fillStyle = '#FFFFFF';
+        paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      }
+      mergePlaced();
+      if (img && base) {
+        baseCtx.drawImage(base, 0, 0, CANVAS_W, CANVAS_H);
+        baseUrl = picture.base;
+        state.placed = picture.placed;
+      }
       if (done) done();
-    };
-    img.onerror = () => {
-      paintCtx.fillStyle = '#FFFFFF';
-      paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-      if (done) done();
-    };
-    img.src = dataUrl;
+    });
   }
 
   function createNewPage({ name, bgColor = '#FFFFFF', coloringId = null }) {
     // Save current page before leaving
     commitActiveItem(false);
-    if (currentPage()) {
-      currentPage().dataUrl = snapshotCanvas();
-    }
+    rememberPage();
+    mergePlaced();
 
     paintCtx.save();
     if (coloringId) {
@@ -265,12 +298,10 @@
   function switchToPage(idx) {
     if (idx < 0 || idx >= state.pages.length) return;
     commitActiveItem(false);
-    if (currentPage()) {
-      currentPage().dataUrl = snapshotCanvas();
-    }
+    rememberPage();
     state.currentPageIndex = idx;
     state.stickyDown = false;
-    drawImageToCanvas(state.pages[idx].dataUrl, () => {
+    showPicture(state.pages[idx], () => {
       resetHistoryWithCurrent();
       saveToStorage();
       updateUI();
@@ -289,7 +320,7 @@
     if (state.currentPageIndex >= state.pages.length) {
       state.currentPageIndex = state.pages.length - 1;
     }
-    drawImageToCanvas(currentPage().dataUrl, () => {
+    showPicture(currentPage(), () => {
       resetHistoryWithCurrent();
       saveToStorage();
       updatePageBadge();
@@ -301,21 +332,26 @@
 
   // ---------------- UNDO / REDO ----------------
   function resetHistoryWithCurrent() {
-    state.undoStack = [snapshotCanvas()];
+    state.undoStack = [takePicture()];
     state.redoStack = [];
     updateHistoryButtons();
   }
 
   function pushHistory() {
-    const snap = snapshotCanvas();
-    const top = state.undoStack[state.undoStack.length - 1];
-    if (top === snap) return;
+    const snap = takePicture();
+    const last = state.undoStack.length - 1;
+    if (last >= 0 && state.undoStack[last].dataUrl === snap.dataUrl) {
+      // Looks the same, so it's not a step of its own. The shapes may still have merged, though.
+      state.undoStack[last] = snap;
+      rememberPage(snap);
+      return;
+    }
     state.undoStack.push(snap);
     if (state.undoStack.length > MAX_HISTORY) {
       state.undoStack.shift();
     }
     state.redoStack = [];
-    syncCurrentPageData();
+    syncCurrentPageData(snap);
     updateHistoryButtons();
   }
 
@@ -326,7 +362,17 @@
   }
 
   function undo() {
-    if (state.activeItem) {
+    if (state.activeItem && state.activeItem.before) {
+      // One that was picked up goes back how it was. If it hadn't changed, undo the step before it too.
+      const changed = putBack();
+      updateHistoryButtons();
+      updateUI();
+      renderOverlay();
+      if (changed) {
+        window.KidSound.undo();
+        return;
+      }
+    } else if (state.activeItem) {
       // First undo removes the floating shape cleanly!
       state.activeItem = null;
       updateHistoryButtons();
@@ -339,9 +385,10 @@
     const current = state.undoStack.pop();
     state.redoStack.push(current);
     const prev = state.undoStack[state.undoStack.length - 1];
-    drawImageToCanvas(prev, () => {
-      syncCurrentPageData();
+    showPicture(prev, () => {
+      syncCurrentPageData(prev);
       updateHistoryButtons();
+      updateUI();
       renderOverlay();
     });
     window.KidSound.undo();
@@ -352,9 +399,10 @@
     commitActiveItem(false);
     const next = state.redoStack.pop();
     state.undoStack.push(next);
-    drawImageToCanvas(next, () => {
-      syncCurrentPageData();
+    showPicture(next, () => {
+      syncCurrentPageData(next);
       updateHistoryButtons();
+      updateUI();
       renderOverlay();
     });
     window.KidSound.pop();
@@ -363,6 +411,7 @@
   // ---------------- DRAWING PRIMITIVES ----------------
   function drawBrushSegment(x1, y1, x2, y2, tool, color, sizeKey) {
     const sz = SIZES[sizeKey];
+    mergePlaced();
     paintCtx.save();
     paintCtx.lineCap = 'round';
     paintCtx.lineJoin = 'round';
@@ -514,6 +563,7 @@
     }
 
     paintCtx.putImageData(imgData, 0, 0);
+    mergePlaced();
     pushHistory();
     window.KidSound.fill();
   }
@@ -549,6 +599,7 @@
       Object.assign(item, state.lastShape);
     }
     state.activeItem = item;
+    state.justPicked = false;
     state.buddy = { x: item.x, y: item.y };
     if (type === 'shape') setShapePicked(true);
     updateUI();
@@ -572,9 +623,22 @@
 
   function commitActiveItem(saveUndo = true) {
     if (!state.activeItem) return;
-    drawItemToContext(paintCtx, state.activeItem);
-    if (state.activeItem.type === 'shape') {
-      const { id, size, sx, sy, rotation } = state.activeItem;
+    const { from, before, ...item } = state.activeItem;
+    if (before && baseUrl) {
+      // Picked up earlier: back into the pile at the same height
+      state.placed = [...state.placed.slice(0, from), item, ...state.placed.slice(from)];
+      repaintPlaced();
+      if (JSON.stringify(item) === JSON.stringify(before)) saveUndo = false; // nothing to undo
+    } else {
+      if (!state.placed.length) {
+        baseCtx.drawImage(paintCanvas, 0, 0);
+        baseUrl = snapshotCanvas();
+      }
+      state.placed = [...state.placed, item];
+      drawItemToContext(paintCtx, item);
+    }
+    if (item.type === 'shape') {
+      const { id, size, sx, sy, rotation } = item;
       state.lastShape = { id, size, sx, sy, rotation };
       setShapePicked(state.shapeSticky); // one per pick, unless Sticky is on
     }
@@ -587,9 +651,91 @@
     renderOverlay();
   }
 
-  function hitTestActiveItem(pt) {
-    if (!state.activeItem) return false;
-    const item = state.activeItem;
+  // ---------------- PICKING PLACED SHAPES BACK UP ----------------
+  // The page as it was before the shapes in state.placed went on top
+  const baseCanvas = document.createElement('canvas');
+  baseCanvas.width = CANVAS_W;
+  baseCanvas.height = CANVAS_H;
+  const baseCtx = baseCanvas.getContext('2d');
+  let baseUrl = null;
+
+  function repaintPlaced() {
+    paintCtx.drawImage(baseCanvas, 0, 0);
+    state.placed.forEach((item) => drawItemToContext(paintCtx, item));
+  }
+
+  // From here on the placed shapes are just part of the picture
+  function mergePlaced() {
+    state.placed = [];
+    baseUrl = null;
+  }
+
+  const probe = document.createElement('canvas');
+  const probeCtx = probe.getContext('2d', { willReadFrequently: true });
+  // Is any of the item's paint within `reach` of the point?
+  function touchesPaint(item, pt, reach) {
+    const span = reach * 2 + 1;
+    probe.width = span; // also clears it
+    probe.height = span;
+    drawItemToContext(probeCtx, { ...item, x: item.x - pt.x + reach, y: item.y - pt.y + reach });
+    const px = probeCtx.getImageData(0, 0, span, span).data;
+    for (let i = 3; i < px.length; i += 4) {
+      if (px[i] > 40) return true;
+    }
+    return false;
+  }
+
+  // The placed shape at this point (its place in state.placed), or -1 if a tap here shouldn't pick one up
+  function findPlaced(pt) {
+    const isItemTool = state.tool === 'shape' || state.tool === 'sticker';
+    if (!isItemTool || state.justPicked || state.shapeSticky) return -1;
+    const topmost = (test) => {
+      for (let i = state.placed.length - 1; i >= 0; i--) {
+        if (test(state.placed[i])) return i;
+      }
+      return -1;
+    };
+    let i = topmost((item) => isInItemBox(item, pt, 6) && touchesPaint(item, pt, 4));
+    if (i < 0) i = topmost((item) => isInItemBox(item, pt, 24) && touchesPaint(item, pt, 20)); // a near miss
+    // Inside an outline. But if a tap would add something here, let it: it may be going in the frame.
+    if (i < 0 && state.tool === 'shape' && !state.shapePicked) i = topmost((item) => isInItemBox(item, pt, 0));
+    return i;
+  }
+
+  function pickUp(i) {
+    const before = state.placed[i];
+    state.placed = state.placed.filter((_, n) => n !== i);
+    state.activeItem = { ...before, from: i, before };
+    state.buddy = { x: before.x, y: before.y };
+    repaintPlaced();
+
+    // Show the row it came from, with its kind marked
+    state.tool = before.type;
+    if (before.type === 'shape') {
+      state.shapeId = before.id;
+      state.shapeFilled = before.filled;
+      state.shapePicked = true;
+    } else if ([...window.KidArt.STICKERS, ...window.KidStamps.list()].some((st) => st.id === before.id)) {
+      state.stickerId = before.id;
+    }
+    buildContextTray();
+    updateUI();
+    updateHistoryButtons();
+    renderOverlay();
+    window.KidSound.pop();
+  }
+
+  // Undo picking up. Returns whether the item had been changed.
+  function putBack() {
+    const { from, before, ...now } = state.activeItem;
+    state.activeItem = null;
+    state.placed = [...state.placed.slice(0, from), before, ...state.placed.slice(from)];
+    repaintPlaced();
+    if (before.type === 'shape') setShapePicked(state.shapeSticky);
+    return JSON.stringify(now) !== JSON.stringify(before);
+  }
+
+  function isInItemBox(item, pt, margin, least = 0) {
     const box = getItemBox(item);
     // Turn the tap into the shape's own (unrotated) space
     const cos = Math.cos(-item.rotation);
@@ -598,7 +744,11 @@
     const dy = pt.y - item.y;
     const lx = dx * cos - dy * sin;
     const ly = dx * sin + dy * cos;
-    return Math.abs(lx - box.cx) <= Math.max(44, box.hw + 8) && Math.abs(ly - box.cy) <= Math.max(44, box.hh + 8);
+    return Math.abs(lx - box.cx) <= Math.max(least, box.hw + margin) && Math.abs(ly - box.cy) <= Math.max(least, box.hh + margin);
+  }
+
+  function hitTestActiveItem(pt) {
+    return Boolean(state.activeItem) && isInItemBox(state.activeItem, pt, 8, 44);
   }
 
   // ---------------- SELECTION BOX + WIDTH / HEIGHT BUTTONS ----------------
@@ -863,6 +1013,22 @@
       overlayCtx.restore();
     }
 
+    // A faint box around a placed shape says the mouse can pick it up
+    if (state.mouse && !state.isDrawing && !hitTestActiveItem(state.mouse)) {
+      const item = state.placed[findPlaced(state.mouse)];
+      if (item) {
+        const box = getItemBox(item);
+        overlayCtx.save();
+        overlayCtx.translate(item.x, item.y);
+        overlayCtx.rotate(item.rotation);
+        overlayCtx.strokeStyle = 'rgba(37, 99, 235, 0.55)';
+        overlayCtx.lineWidth = 3;
+        overlayCtx.setLineDash([6, 8]);
+        overlayCtx.strokeRect(box.cx - box.hw, box.cy - box.hh, box.hw * 2, box.hh * 2);
+        overlayCtx.restore();
+      }
+    }
+
     // Only one target shows at a time: around the mouse while it's over the page, else the Paint Buddy
     if (state.mouse) {
       if (!hitTestActiveItem(state.mouse)) drawTarget(state.mouse);
@@ -912,18 +1078,26 @@
         state.itemDragOffset = { x: pt.x - state.activeItem.x, y: pt.y - state.activeItem.y };
         return;
       }
-      if (state.tool === 'shape') {
-        // Tapping away from a shape sets it down, without starting another (Sticky does start one)
-        if (state.activeItem && !state.shapeSticky) {
-          commitActiveItem(true);
-          window.KidSound.stamp();
-          return;
-        }
-        if (!state.shapePicked) {
-          nudgeTray();
-          renderOverlay(); // the target still moves here, ready for Add Shape!
-          return;
-        }
+      if (findPlaced(pt) >= 0) {
+        commitActiveItem(true);
+        pickUp(findPlaced(pt)); // looked up again, since setting one down can change the order
+        state.isDrawing = true;
+        state.dragMode = 'move-item';
+        state.dragStart = pt;
+        state.itemDragOffset = { x: pt.x - state.activeItem.x, y: pt.y - state.activeItem.y };
+        return;
+      }
+      // Tapping away from a shape, or anything picked up, sets it down without starting another
+      // (Sticky does start one)
+      if (state.activeItem && !state.shapeSticky && (state.tool === 'shape' || state.activeItem.before)) {
+        commitActiveItem(true);
+        window.KidSound.stamp();
+        return;
+      }
+      if (state.tool === 'shape' && !state.shapePicked) {
+        nudgeTray();
+        renderOverlay(); // the target still moves here, ready for Add Shape!
+        return;
       }
       // Single click places a crisp shape/sticker immediately (no dragging needed!),
       // and if they DO drag, it smoothly grows the shape!
@@ -1003,6 +1177,9 @@
       state.buddy = { x: pt.x, y: pt.y };
       renderOverlay();
     } else if (state.dragMode === 'move-item' && state.activeItem) {
+      // Tapping to pick something up shouldn't nudge it
+      if (state.dragStart && Math.hypot(pt.x - state.dragStart.x, pt.y - state.dragStart.y) < 10) return;
+      state.dragStart = null;
       state.activeItem.x = clamp(pt.x - state.itemDragOffset.x, 30, CANVAS_W - 30);
       state.activeItem.y = clamp(pt.y - state.itemDragOffset.y, 30, CANVAS_H - 30);
       state.buddy = { x: state.activeItem.x, y: state.activeItem.y };
@@ -1178,6 +1355,7 @@
     commitActiveItem(true);
     const cx = state.buddy.x;
     const cy = state.buddy.y;
+    mergePlaced();
     paintCtx.save();
     for (let i = 0; i < 24; i++) {
       const ang = Math.random() * Math.PI * 2;
@@ -1198,6 +1376,7 @@
   function magicPaintWholePage() {
     commitActiveItem(true);
     const bg = getStrokeColor(false);
+    mergePlaced();
     paintCtx.fillStyle = bg;
     paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     if (currentPage()) {
@@ -1368,6 +1547,7 @@
       state.activeItem.id = id;
       renderOverlay();
     }
+    state.justPicked = !state.activeItem;
     buildContextTray();
     updateUI();
     window.KidSound.click();
@@ -1468,6 +1648,7 @@
     closeAllModals();
     if (state.tool !== 'sticker') setTool('sticker');
     state.stickerId = stamp.id;
+    state.justPicked = true;
     buildContextTray();
     contextTray.scrollLeft = 0;
     updateUI();
@@ -1517,6 +1698,7 @@
       <span>${state.shapeSticky ? 'Sticky ON' : 'Sticky'}</span>`;
     btn.addEventListener('click', () => {
       state.shapeSticky = !state.shapeSticky;
+      state.justPicked = false;
       if (state.shapeSticky) state.shapePicked = true; // carry on with the last shape
       buildContextTray();
       updateUI();
@@ -1553,6 +1735,7 @@
             state.activeItem.id = s.id;
             renderOverlay();
           }
+          state.justPicked = !state.activeItem;
           buildContextTray();
           updateUI();
           window.KidSound.click();
@@ -1627,9 +1810,8 @@
   }
 
   function renderPagesGallery() {
-    if (currentPage()) {
-      currentPage().dataUrl = snapshotCanvas();
-    }
+    commitActiveItem(true); // so a shape that's still selected shows up too
+    rememberPage();
     pagesGallery.innerHTML = '';
     state.pages.forEach((p, idx) => {
       const card = document.createElement('div');
@@ -1679,6 +1861,7 @@
       state.shapeSticky = false; // so Sticky never surprises anyone later
     }
     state.tool = tool;
+    state.justPicked = false;
     state.shapePicked = true;
     state.stickyDown = false;
     buildContextTray();
@@ -1746,14 +1929,16 @@
       spotLabel.textContent = 'Stamp at Spot';
       if (state.shapeSticky) hintText.textContent = 'Sticky is on! Every tap on the page adds a shape!';
       else if (state.shapePicked) hintText.textContent = 'Pick a shape below, then tap the page OR press Add Shape!';
-      else hintText.textContent = 'Pick a shape to add another!';
+      else hintText.textContent = state.placed.length ? 'Pick a shape to add another, or tap one on the page to move it!' : 'Pick a shape to add another!';
     } else if (state.tool === 'sticker') {
       easyMainIcon.textContent = '★';
       easyMainLabel.textContent = 'Add Stamp!';
       easyPadSub.textContent = 'One click drops a stamp!';
       dpadLabel.textContent = 'Move Spot';
       spotLabel.textContent = 'Stamp at Spot';
-      hintText.textContent = 'Pick a stamp below, then tap the page OR press Add Stamp!';
+      hintText.textContent = state.placed.length && !state.justPicked
+        ? 'Tap the page to stamp again, or tap a stamp to move it!'
+        : 'Pick a stamp below, then tap the page OR press Add Stamp!';
     } else if (state.tool === 'fill') {
       easyMainIcon.textContent = '▣';
       easyMainLabel.textContent = 'Fill Here!';
@@ -1896,6 +2081,7 @@
     document.getElementById('btn-clear-cancel').addEventListener('click', closeAllModals);
     document.getElementById('btn-clear-confirm').addEventListener('click', () => {
       state.activeItem = null;
+      mergePlaced();
       paintCtx.fillStyle = currentPage()?.bgColor || '#FFFFFF';
       paintCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       pushHistory();
@@ -2010,7 +2196,7 @@
 
     function copyActive() {
       if (!state.activeItem) return;
-      const copy = { ...state.activeItem };
+      const { from, before, ...copy } = state.activeItem;
       commitActiveItem(true);
       state.activeItem = {
         ...copy,
@@ -2027,7 +2213,13 @@
 
     function deleteActive() {
       if (!state.activeItem) return;
+      const { type, before } = state.activeItem;
       state.activeItem = null;
+      if (before) {
+        // It was part of the page, so Oops! can bring it back
+        if (type === 'shape') setShapePicked(state.shapeSticky);
+        pushHistory();
+      }
       updateUI();
       updateHistoryButtons();
       renderOverlay();
@@ -2212,7 +2404,7 @@
 
     const loaded = loadFromStorage();
     if (loaded && currentPage()) {
-      drawImageToCanvas(currentPage().dataUrl, () => {
+      showPicture(currentPage(), () => {
         resetHistoryWithCurrent();
         updatePageBadge();
         buildContextTray();
