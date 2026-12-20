@@ -34,6 +34,7 @@
     sizeKey: 'medium',
     shapeId: 'star',
     shapePicked: true, // a picked shape places once, then has to be picked again (stamps keep stamping)
+    shapeSticky: false, // Sticky button: keep adding the picked shape, one per tap
     shapeFilled: true,
     stickerId: 'smile',
     easyMode: true,
@@ -566,7 +567,7 @@
   function commitActiveItem(saveUndo = true) {
     if (!state.activeItem) return;
     drawItemToContext(paintCtx, state.activeItem);
-    if (state.activeItem.type === 'shape') setShapePicked(false); // one per pick
+    if (state.activeItem.type === 'shape') setShapePicked(state.shapeSticky); // one per pick, unless Sticky is on
     state.activeItem = null;
     if (saveUndo) {
       pushHistory();
@@ -902,8 +903,8 @@
         return;
       }
       if (state.tool === 'shape') {
-        // Tapping away from a shape sets it down, without starting another
-        if (state.activeItem) {
+        // Tapping away from a shape sets it down, without starting another (Sticky does start one)
+        if (state.activeItem && !state.shapeSticky) {
           commitActiveItem(true);
           window.KidSound.stamp();
           return;
@@ -1369,10 +1370,36 @@
     contextTray.scrollLeft = keepScroll;
   }
 
+  // Off: one shape per pick. On: every tap on the page adds another.
+  function buildStickyTile() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'context-item-btn sticky-shape-btn';
+    btn.classList.toggle('is-on', state.shapeSticky);
+    btn.setAttribute('aria-pressed', String(state.shapeSticky));
+    btn.setAttribute('aria-label', 'Sticky');
+    btn.title = 'Keep adding the same shape with every tap';
+    btn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="30" height="36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 15.5V22"/>
+        <path d="M8.5 2.5h7l-1 6.5 3.5 4v2.5H6V13l3.5-4z" fill="#F472B6" fill-opacity="0.6"/>
+      </svg>
+      <span>${state.shapeSticky ? 'Sticky ON' : 'Sticky'}</span>`;
+    btn.addEventListener('click', () => {
+      state.shapeSticky = !state.shapeSticky;
+      if (state.shapeSticky) state.shapePicked = true; // carry on with the last shape
+      buildContextTray();
+      updateUI();
+      window.KidSound.pop();
+    });
+    return btn;
+  }
+
   function fillContextTray() {
     contextTray.innerHTML = '';
     if (state.tool === 'shape') {
       contextTray.classList.remove('hidden');
+      contextTray.appendChild(buildStickyTile());
       window.KidArt.SHAPES.forEach((s) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1386,6 +1413,8 @@
         btn.appendChild(icon);
         btn.appendChild(lbl);
         btn.addEventListener('click', () => {
+          // With Sticky on, the last shape is done: set it down and start on the new one
+          if (state.shapeSticky) commitActiveItem(true);
           state.shapeId = s.id;
           state.shapePicked = true;
           // If a shape is already active and kid picks another shape, swap it right away!
@@ -1515,6 +1544,7 @@
   function setTool(tool) {
     if (state.tool !== tool) {
       commitActiveItem(true);
+      state.shapeSticky = false; // so Sticky never surprises anyone later
     }
     state.tool = tool;
     state.shapePicked = true;
@@ -1576,18 +1606,18 @@
       easyPadSub.textContent = homemade ? 'Move, stretch, or turn it!' : 'Move, resize, or tap a color!';
       dpadLabel.textContent = 'Move Shape';
       spotLabel.textContent = 'Move to Spot';
-      hintText.textContent = homemade
-        ? 'Tap arrows to move, + and − to stretch, or press ✓ Keep!'
-        : 'Tap arrows to move, tap any color to change it, or press ✓ Keep!';
+      if (state.shapeSticky) hintText.textContent = 'Sticky is on! Tap the page to add another!';
+      else if (homemade) hintText.textContent = 'Tap arrows to move, + and − to stretch, or press ✓ Keep!';
+      else hintText.textContent = 'Tap arrows to move, tap any color to change it, or press ✓ Keep!';
     } else if (state.tool === 'shape') {
       easyMainIcon.textContent = '＋';
       easyMainLabel.textContent = 'Add Shape!';
       easyPadSub.textContent = 'One click drops a shape!';
       dpadLabel.textContent = 'Move Spot';
       spotLabel.textContent = 'Stamp at Spot';
-      hintText.textContent = state.shapePicked
-        ? 'Pick a shape below, then tap the page OR press Add Shape!'
-        : 'Pick a shape to add another!';
+      if (state.shapeSticky) hintText.textContent = 'Sticky is on! Every tap on the page adds a shape!';
+      else if (state.shapePicked) hintText.textContent = 'Pick a shape below, then tap the page OR press Add Shape!';
+      else hintText.textContent = 'Pick a shape to add another!';
     } else if (state.tool === 'sticker') {
       easyMainIcon.textContent = '★';
       easyMainLabel.textContent = 'Add Stamp!';
@@ -1652,6 +1682,7 @@
       state.lastPt = null;
       if (state.stickyBrush && ['shape', 'sticker', 'fill'].includes(state.tool)) {
         state.tool = 'brush';
+        state.shapeSticky = false;
         buildContextTray();
       }
       updateUI();
