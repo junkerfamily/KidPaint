@@ -7,10 +7,19 @@
   const MAX_HISTORY = 25;
 
   const SIZES = {
-    small: { brush: 10, crayon: 14, spray: 26, eraser: 24, item: 90, step: 28 },
-    medium: { brush: 22, crayon: 26, spray: 44, eraser: 44, item: 145, step: 42 },
-    large: { brush: 42, crayon: 44, spray: 72, eraser: 72, item: 215, step: 62 },
+    small: { brush: 10, crayon: 14, spray: 26, trail: 24, trailGap: 28, eraser: 24, item: 90, step: 28 },
+    medium: { brush: 22, crayon: 26, spray: 44, trail: 38, trailGap: 44, eraser: 44, item: 145, step: 42 },
+    large: { brush: 42, crayon: 44, spray: 72, trail: 60, trailGap: 68, eraser: 72, item: 215, step: 62 },
   };
+
+  const TRAIL_SHAPES = [
+    { id: 'star', label: 'Stars' },
+    { id: 'heart', label: 'Hearts' },
+    { id: 'circle', label: 'Dots' },
+    { id: 'diamond', label: 'Gems' },
+    { id: 'sun', label: 'Suns' },
+    { id: 'cloud', label: 'Clouds' },
+  ];
 
   // 9 quick-placement coordinates on 1200x800 canvas
   const QUICK_SPOTS = [
@@ -27,11 +36,13 @@
 
   // App state
   const state = {
-    tool: 'brush', // brush | crayon | spray | fill | shape | sticker | eraser
+    tool: 'brush', // brush | crayon | spray | trail | fill | shape | sticker | eraser
     color: '#EF4444',
     isRainbow: false,
     rainbowHue: 0,
     sizeKey: 'medium',
+    trailId: 'star',
+    trailDist: 0,
     shapeId: 'star',
     shapePicked: true, // a picked shape places once, then has to be picked again (stamps keep stamping)
     shapeSticky: false, // Sticky button: keep adding the picked shape, one per tap
@@ -565,6 +576,36 @@
           });
         });
       }
+    } else if (tool === 'trail') {
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const shapeSize = sz.trail;
+      const gap = sz.trailGap;
+      const gentleTilt = state.trailId === 'heart' || state.trailId === 'cloud' || state.trailId === 'sun';
+      const stampTrailMark = (mx, my) => {
+        const c = state.isRainbow ? getStrokeColor(true) : color;
+        const rot = gentleTilt ? (Math.random() - 0.5) * 0.45 : (Math.random() - 0.5) * 1.1;
+        mirrors.forEach((m) => {
+          const p = toMirror(m, mx, my);
+          paintCtx.save();
+          paintCtx.translate(p.x, p.y);
+          paintCtx.scale(m.fx, m.fy);
+          window.KidArt.drawShape(paintCtx, state.trailId, 0, 0, shapeSize, c, true, rot);
+          paintCtx.restore();
+        });
+      };
+
+      if (dist < 1) {
+        stampTrailMark(x1, y1);
+        state.trailDist = 0;
+      } else {
+        let traveled = gap - state.trailDist;
+        while (traveled <= dist) {
+          const t = traveled / dist;
+          stampTrailMark(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+          traveled += gap;
+        }
+        state.trailDist = dist - (traveled - gap);
+      }
     }
 
     paintCtx.restore();
@@ -574,7 +615,7 @@
     const color = getStrokeColor(true);
     drawBrushSegment(x, y, x + 0.1, y + 0.1, state.tool, color, state.sizeKey);
     pushHistory();
-    if (state.tool === 'spray') window.KidSound.sparkle();
+    if (state.tool === 'spray' || state.tool === 'trail') window.KidSound.sparkle();
     else window.KidSound.pop();
   }
 
@@ -1352,7 +1393,7 @@
     if (state.dragMode === 'draw') {
       pushHistory();
       if (!state.hasMoved) {
-        if (state.tool === 'spray') window.KidSound.sparkle();
+        if (state.tool === 'spray' || state.tool === 'trail') window.KidSound.sparkle();
         else window.KidSound.pop();
       }
     }
@@ -1360,6 +1401,7 @@
     state.dragMode = null;
     state.lastPt = null;
     state.dragStart = null;
+    state.trailDist = 0;
     renderOverlay();
   }
 
@@ -1414,7 +1456,7 @@
     const newY = clamp(oldY + dy, 24, CANVAS_H - 24);
     state.buddy = { x: newX, y: newY };
 
-    const paintable = ['brush', 'crayon', 'spray', 'eraser'].includes(state.tool);
+    const paintable = ['brush', 'crayon', 'spray', 'trail', 'eraser'].includes(state.tool);
     if (paintable && state.arrowPaint) {
       const c = getStrokeColor(true);
       drawBrushSegment(oldX, oldY, newX, newY, state.tool, c, state.sizeKey);
@@ -1424,6 +1466,7 @@
   }
 
   function finishArrowPaintHistory() {
+    state.trailDist = 0;
     if (state.dirtyHistory) {
       state.dirtyHistory = false;
       pushHistory();
@@ -1462,11 +1505,15 @@
   // Fun One-Tap Magic Buttons!
   function magicWave() {
     commitActiveItem(true);
+    state.trailDist = 0;
     const startX = clamp(state.buddy.x - 190, 60, CANVAS_W - 420);
     const baseY = clamp(state.buddy.y, 110, CANVAS_H - 110);
     const tool = ['shape', 'sticker', 'fill'].includes(state.tool) ? 'brush' : state.tool;
     let prevX = startX;
     let prevY = baseY;
+    if (tool === 'trail') {
+      drawBrushSegment(startX, baseY, startX + 0.1, baseY + 0.1, tool, getStrokeColor(true), state.sizeKey);
+    }
     for (let i = 1; i <= 48; i++) {
       const t = i / 48;
       const nx = startX + t * 380;
@@ -1476,6 +1523,7 @@
       prevX = nx;
       prevY = ny;
     }
+    state.trailDist = 0;
     state.buddy = { x: prevX, y: prevY };
     pushHistory();
     renderOverlay();
@@ -1484,6 +1532,7 @@
 
   function magicSwirl() {
     commitActiveItem(true);
+    state.trailDist = 0;
     const cx = state.buddy.x;
     const cy = state.buddy.y;
     const tool = ['shape', 'sticker', 'fill'].includes(state.tool) ? 'brush' : state.tool;
@@ -1500,6 +1549,7 @@
       prevX = nx;
       prevY = ny;
     }
+    state.trailDist = 0;
     pushHistory();
     renderOverlay();
     window.KidSound.sparkle();
@@ -1595,6 +1645,7 @@
     if (state.tool === 'eraser') {
       setTool('brush');
     } else {
+      if (state.tool === 'trail') buildContextTray();
       updateUI();
     }
     window.KidSound.click();
@@ -1933,6 +1984,32 @@
         btn.addEventListener('click', () => pickStamp(st.id));
         contextTray.appendChild(btn);
       });
+    } else if (state.tool === 'trail') {
+      contextTray.classList.remove('hidden');
+      TRAIL_SHAPES.forEach((tr) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'context-item-btn';
+        if (state.trailId === tr.id) btn.classList.add('is-active');
+        const icon = window.KidArt.makeIconCanvas((ctx, w, h) => {
+          const c = state.isRainbow ? '#EC4899' : state.color;
+          window.KidArt.drawShape(ctx, tr.id, w * 0.28, h * 0.62, 16, c, true, -0.18);
+          window.KidArt.drawShape(ctx, tr.id, w * 0.56, h * 0.44, 21, state.isRainbow ? '#FACC15' : c, true, 0.12);
+          window.KidArt.drawShape(ctx, tr.id, w * 0.8, h * 0.56, 13, state.isRainbow ? '#38BDF8' : c, true, -0.1);
+        }, 48, 36);
+        const lbl = document.createElement('span');
+        lbl.textContent = tr.label;
+        btn.appendChild(icon);
+        btn.appendChild(lbl);
+        btn.addEventListener('click', () => {
+          state.trailId = tr.id;
+          state.trailDist = 0;
+          buildContextTray();
+          updateUI();
+          window.KidSound.click();
+        });
+        contextTray.appendChild(btn);
+      });
     } else {
       contextTray.classList.add('hidden');
     }
@@ -2036,6 +2113,7 @@
     state.justPicked = false;
     state.shapePicked = true;
     state.stickyDown = false;
+    state.trailDist = 0;
     buildContextTray();
     updateUI();
     renderOverlay();
@@ -2139,6 +2217,15 @@
       dpadLabel.textContent = 'Move & Spray';
       spotLabel.textContent = 'Sparkle Spot';
       hintText.textContent = state.stickyBrush ? 'No-Hold ON: Tap once to start, move mouse, tap to stop!' : 'Tap arrows or the page for sparkly paint!';
+    } else if (state.tool === 'trail') {
+      easyMainIcon.textContent = '★';
+      easyMainLabel.textContent = 'Trail Pop!';
+      easyPadSub.textContent = 'Paint a trail of shapes!';
+      dpadLabel.textContent = 'Move & Trail';
+      spotLabel.textContent = 'Trail at Spot';
+      hintText.textContent = state.stickyBrush
+        ? 'No-Hold ON: Tap once to start trailing shapes, tap again to stop!'
+        : 'Pick a trail below, then paint, use arrows, or hit Wave or Swirl!';
     } else {
       easyMainIcon.textContent = '●';
       easyMainLabel.textContent = state.tool === 'crayon' ? 'Crayon Dab!' : 'Paint Dot!';

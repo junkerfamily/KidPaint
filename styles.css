@@ -423,6 +423,14 @@ label.custom-color-btn:focus-within {
   box-shadow: 0 3px 0 #7e22ce;
 }
 
+.tool-btn.tool-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px 10px;
+}
+
 .size-picker {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1431,6 +1439,13 @@ label.custom-color-btn:focus-within {
   .tool-btn {
     min-width: 60px;
     min-height: 54px;
+  }
+  .tool-btn.tool-wide {
+    flex-direction: column;
+    gap: 3px;
+    min-width: 60px;
+    min-height: 54px;
+    padding: 8px 4px;
   }
   .mirror-picker {
     display: flex;
