@@ -753,8 +753,10 @@
       additions.forEach((a) => drawItemToContext(paintCtx, a));
     }
     if (item.type === 'shape') {
-      const { id, size, sx, sy, rotation } = item;
+      const { id, size, sx, sy, rotation, fx, fy } = item;
       state.lastShape = { id, size, sx, sy, rotation };
+      if (fx === -1) state.lastShape.fx = -1;
+      if (fy === -1) state.lastShape.fy = -1;
       setShapePicked(state.shapeSticky); // one per pick, unless Sticky is on
     }
     state.activeItem = null;
@@ -2383,6 +2385,14 @@
       window.KidSound.click();
     }
 
+    function flipActive(axis) {
+      if (!state.activeItem) return;
+      if (state.activeItem[axis] === -1) delete state.activeItem[axis];
+      else state.activeItem[axis] = -1;
+      renderOverlay();
+      window.KidSound.click();
+    }
+
     function copyActive() {
       if (!state.activeItem) return;
       const { from, before, ...copy } = state.activeItem;
@@ -2419,6 +2429,8 @@
     document.getElementById('easy-bigger').addEventListener('click', () => resizeActive(28));
     document.getElementById('easy-spin-left').addEventListener('click', () => rotateActive(-22.5));
     document.getElementById('easy-spin-right').addEventListener('click', () => rotateActive(22.5));
+    document.getElementById('easy-flip-x').addEventListener('click', () => flipActive('fx'));
+    document.getElementById('easy-flip-y').addEventListener('click', () => flipActive('fy'));
     document.getElementById('easy-copy').addEventListener('click', copyActive);
     document.getElementById('easy-keep').addEventListener('click', () => {
       commitActiveItem(true);
@@ -2458,6 +2470,8 @@
     document.getElementById('float-smaller').addEventListener('click', () => resizeActive(-28));
     document.getElementById('float-bigger').addEventListener('click', () => resizeActive(28));
     document.getElementById('float-rotate').addEventListener('click', () => rotateActive(22.5));
+    document.getElementById('float-flip-x').addEventListener('click', () => flipActive('fx'));
+    document.getElementById('float-flip-y').addEventListener('click', () => flipActive('fy'));
     document.getElementById('float-copy').addEventListener('click', copyActive);
     document.getElementById('float-stamp').addEventListener('click', () => {
       commitActiveItem(true);

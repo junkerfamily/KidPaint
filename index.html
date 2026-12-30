@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KidPaint — First Art Studio</title>
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -257,6 +257,8 @@
             <button id="float-smaller" class="mini-btn" type="button" title="Smaller">−</button>
             <button id="float-bigger" class="mini-btn" type="button" title="Bigger">+</button>
             <button id="float-rotate" class="mini-btn" type="button" title="Turn">↻</button>
+            <button id="float-flip-x" class="mini-btn mini-btn-icon" type="button" title="Flip left and right" aria-label="Flip left and right">⇄</button>
+            <button id="float-flip-y" class="mini-btn mini-btn-icon" type="button" title="Flip up and down" aria-label="Flip up and down">⇅</button>
             <button id="float-copy" class="mini-btn" type="button" title="Make another">Copy</button>
             <button id="float-stamp" class="mini-btn mini-btn-green" type="button" title="Keep it right here">✓ Keep</button>
             <button id="float-delete" class="mini-btn mini-btn-red" type="button" title="Remove this one">✕</button>
@@ -331,6 +333,10 @@
           <div class="quick-row">
             <button id="easy-spin-left" class="easy-mini-btn" type="button" title="Turn left">↺ Turn</button>
             <button id="easy-spin-right" class="easy-mini-btn" type="button" title="Turn right">↻ Turn</button>
+          </div>
+          <div class="quick-row">
+            <button id="easy-flip-x" class="easy-mini-btn" type="button" title="Flip left and right">⇄ Flip</button>
+            <button id="easy-flip-y" class="easy-mini-btn" type="button" title="Flip up and down">⇅ Flip</button>
           </div>
           <div class="quick-row">
             <button id="easy-fill-style" class="easy-mini-btn" type="button" title="Toggle filled or outline">Filled</button>
@@ -463,9 +469,9 @@
     </div>
   </div>
 
-  <script src="sound.js?v=13"></script>
-  <script src="art-library.js?v=13"></script>
-  <script src="my-stamps.js?v=13"></script>
-  <script src="app.js?v=13"></script>
+  <script src="sound.js?v=14"></script>
+  <script src="art-library.js?v=14"></script>
+  <script src="my-stamps.js?v=14"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>
