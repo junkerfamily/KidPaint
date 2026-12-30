@@ -41,6 +41,7 @@
     easyMode: true,
     stickyBrush: false,
     stickyDown: false,
+    mirror: 'off', // 'off' | '2' (left & right) | '4' (four ways)
     soundOn: true,
     arrowPaint: true,
 
@@ -408,9 +409,75 @@
     window.KidSound.pop();
   }
 
+  // ---------------- MIRROR / SYMMETRY ----------------
+  // Returns the mirrored positions & flips for a point across the center of the page
+  function getMirrorTransforms(x, y) {
+    const list = [{ x, y, fx: 1, fy: 1 }];
+    if (state.mirror === '2' || state.mirror === '4') {
+      list.push({ x: CANVAS_W - x, y, fx: -1, fy: 1 });
+    }
+    if (state.mirror === '4') {
+      list.push({ x, y: CANVAS_H - y, fx: 1, fy: -1 });
+      list.push({ x: CANVAS_W - x, y: CANVAS_H - y, fx: -1, fy: -1 });
+    }
+    return list;
+  }
+
+  function getMirroredItem(item, m) {
+    return {
+      ...item,
+      x: m.x,
+      y: m.y,
+      fx: (item.fx || 1) * m.fx,
+      fy: (item.fy || 1) * m.fy,
+    };
+  }
+
+  function drawMirrorGuides() {
+    if (state.mirror === 'off') return;
+    const px = CANVAS_W / (overlayCanvas.clientWidth || CANVAS_W);
+    const midX = CANVAS_W / 2;
+    const midY = CANVAS_H / 2;
+    const trace = () => {
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(midX, 0);
+      overlayCtx.lineTo(midX, CANVAS_H);
+      if (state.mirror === '4') {
+        overlayCtx.moveTo(0, midY);
+        overlayCtx.lineTo(CANVAS_W, midY);
+      }
+      overlayCtx.stroke();
+    };
+    overlayCtx.save();
+    overlayCtx.setLineDash([12 * px, 10 * px]);
+    // White halo underneath so the guide shows on dark Night Sky paper too
+    overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    overlayCtx.lineWidth = 4.5 * px;
+    trace();
+    overlayCtx.strokeStyle = 'rgba(13, 148, 136, 0.78)';
+    overlayCtx.lineWidth = 2.2 * px;
+    trace();
+    overlayCtx.setLineDash([]);
+    if (state.mirror === '4') {
+      overlayCtx.fillStyle = '#FFFFFF';
+      overlayCtx.strokeStyle = '#0D9488';
+      overlayCtx.lineWidth = 2.5 * px;
+      overlayCtx.beginPath();
+      overlayCtx.arc(midX, midY, 6 * px, 0, Math.PI * 2);
+      overlayCtx.fill();
+      overlayCtx.stroke();
+    }
+    overlayCtx.restore();
+  }
+
   // ---------------- DRAWING PRIMITIVES ----------------
   function drawBrushSegment(x1, y1, x2, y2, tool, color, sizeKey) {
     const sz = SIZES[sizeKey];
+    const mirrors = getMirrorTransforms(0, 0); // only need fx/fy signs and canvas flips
+    const toMirror = (m, px, py) => ({
+      x: m.fx === -1 ? CANVAS_W - px : px,
+      y: m.fy === -1 ? CANVAS_H - py : py,
+    });
     mergePlaced();
     paintCtx.save();
     paintCtx.lineCap = 'round';
@@ -419,19 +486,27 @@
     if (tool === 'eraser') {
       paintCtx.strokeStyle = currentPage()?.bgColor || '#FFFFFF';
       paintCtx.lineWidth = sz.eraser;
-      paintCtx.beginPath();
-      paintCtx.moveTo(x1, y1);
-      paintCtx.lineTo(x2, y2);
-      paintCtx.stroke();
+      mirrors.forEach((m) => {
+        const a = toMirror(m, x1, y1);
+        const b = toMirror(m, x2, y2);
+        paintCtx.beginPath();
+        paintCtx.moveTo(a.x, a.y);
+        paintCtx.lineTo(b.x, b.y);
+        paintCtx.stroke();
+      });
     } else if (tool === 'brush') {
       paintCtx.strokeStyle = color;
       paintCtx.lineWidth = sz.brush;
-      paintCtx.beginPath();
-      paintCtx.moveTo(x1, y1);
-      paintCtx.lineTo(x2, y2);
-      paintCtx.stroke();
+      mirrors.forEach((m) => {
+        const a = toMirror(m, x1, y1);
+        const b = toMirror(m, x2, y2);
+        paintCtx.beginPath();
+        paintCtx.moveTo(a.x, a.y);
+        paintCtx.lineTo(b.x, b.y);
+        paintCtx.stroke();
+      });
     } else if (tool === 'crayon') {
-      // Soft textured wax crayon using layered grainy dabs
+      // Soft textured wax crayon using layered grainy dabs (generated once so mirrors match)
       const dist = Math.hypot(x2 - x1, y2 - y1);
       const steps = Math.max(1, Math.ceil(dist / 3));
       const r = sz.crayon / 2;
@@ -440,17 +515,23 @@
         const t = i / steps;
         const cx = x1 + (x2 - x1) * t;
         const cy = y1 + (y2 - y1) * t;
-        paintCtx.globalAlpha = 0.28;
-        paintCtx.beginPath();
-        paintCtx.arc(cx, cy, r, 0, Math.PI * 2);
-        paintCtx.fill();
-        paintCtx.globalAlpha = 0.55;
+        const grains = [];
         for (let g = 0; g < 6; g++) {
           const ang = Math.random() * Math.PI * 2;
           const rad = Math.random() * r * 0.92;
-          const dotSize = 1.6 + Math.random() * 2.4;
-          paintCtx.fillRect(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, dotSize, dotSize);
+          grains.push([Math.cos(ang) * rad, Math.sin(ang) * rad, 1.6 + Math.random() * 2.4]);
         }
+        mirrors.forEach((m) => {
+          const p = toMirror(m, cx, cy);
+          paintCtx.globalAlpha = 0.28;
+          paintCtx.beginPath();
+          paintCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          paintCtx.fill();
+          paintCtx.globalAlpha = 0.55;
+          grains.forEach(([ox, oy, dotSize]) => {
+            paintCtx.fillRect(p.x + ox * m.fx, p.y + oy * m.fy, dotSize, dotSize);
+          });
+        });
       }
     } else if (tool === 'spray') {
       const dist = Math.hypot(x2 - x1, y2 - y1);
@@ -461,25 +542,28 @@
         const cx = x1 + (x2 - x1) * t;
         const cy = y1 + (y2 - y1) * t;
         const c = state.isRainbow ? getStrokeColor(true) : color;
-        paintCtx.fillStyle = c;
+        const dots = [];
         for (let d = 0; d < 14; d++) {
           const ang = Math.random() * Math.PI * 2;
           const rad = Math.sqrt(Math.random()) * radius;
-          const px = cx + Math.cos(ang) * rad;
-          const py = cy + Math.sin(ang) * rad;
-          if (d % 5 === 0) {
-            // Tiny twinkling star dot
-            paintCtx.globalAlpha = 0.9;
-            paintCtx.beginPath();
-            paintCtx.arc(px, py, 3.2 + Math.random() * 2.2, 0, Math.PI * 2);
-            paintCtx.fill();
-          } else {
-            paintCtx.globalAlpha = 0.45 + Math.random() * 0.4;
-            paintCtx.beginPath();
-            paintCtx.arc(px, py, 1.5 + Math.random() * 2.2, 0, Math.PI * 2);
-            paintCtx.fill();
-          }
+          const star = d % 5 === 0;
+          dots.push([
+            Math.cos(ang) * rad,
+            Math.sin(ang) * rad,
+            star ? 3.2 + Math.random() * 2.2 : 1.5 + Math.random() * 2.2,
+            star ? 0.9 : 0.45 + Math.random() * 0.4,
+          ]);
         }
+        paintCtx.fillStyle = c;
+        mirrors.forEach((m) => {
+          const p = toMirror(m, cx, cy);
+          dots.forEach(([ox, oy, dotR, alpha]) => {
+            paintCtx.globalAlpha = alpha;
+            paintCtx.beginPath();
+            paintCtx.arc(p.x + ox * m.fx, p.y + oy * m.fy, dotR, 0, Math.PI * 2);
+            paintCtx.fill();
+          });
+        });
       }
     }
 
@@ -494,20 +578,16 @@
     else window.KidSound.pop();
   }
 
-  // Fast scanline flood fill with color tolerance
-  function floodFillAt(startX, startY, fillHex) {
+  // Fast scanline flood fill with color tolerance (supports Mirror Mode in one undo step!)
+  function fillRegionInData(data, startX, startY, fr, fg, fb, fa) {
     const x0 = clamp(Math.floor(startX), 0, CANVAS_W - 1);
     const y0 = clamp(Math.floor(startY), 0, CANVAS_H - 1);
-    const imgData = paintCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
-    const data = imgData.data;
 
     const startIdx = (y0 * CANVAS_W + x0) * 4;
     const sr = data[startIdx];
     const sg = data[startIdx + 1];
     const sb = data[startIdx + 2];
     const sa = data[startIdx + 3];
-
-    const [fr, fg, fb, fa] = hexToRgba(fillHex);
     const tolerance = 32;
 
     if (
@@ -516,7 +596,7 @@
       Math.abs(sb - fb) <= 6 &&
       Math.abs(sa - fa) <= 6
     ) {
-      return;
+      return false;
     }
 
     function matches(idx) {
@@ -561,6 +641,20 @@
         }
       }
     }
+    return true;
+  }
+
+  function floodFillAt(startX, startY, fillHex) {
+    const imgData = paintCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+    const [fr, fg, fb, fa] = hexToRgba(fillHex);
+    const points = getMirrorTransforms(startX, startY);
+    let filled = false;
+    points.forEach((p) => {
+      if (fillRegionInData(imgData.data, p.x, p.y, fr, fg, fb, fa)) {
+        filled = true;
+      }
+    });
+    if (!filled) return;
 
     paintCtx.putImageData(imgData, 0, 0);
     mergePlaced();
@@ -570,12 +664,25 @@
 
   // ---------------- ACTIVE ITEM (FLOATING SHAPE / STICKER) ----------------
   function drawItemToContext(ctx, item) {
-    if (item.type === 'shape') {
-      window.KidArt.drawShape(ctx, item.id, item.x, item.y, item.size, item.color, item.filled, item.rotation, item.sx, item.sy);
-    } else if (item.type === 'sticker' && window.KidStamps.has(item.id)) {
-      window.KidStamps.draw(ctx, item.id, item.x, item.y, item.size, item.rotation, item.sx, item.sy);
-    } else if (item.type === 'sticker') {
-      window.KidArt.drawSticker(ctx, item.id, item.x, item.y, item.size, item.color, item.rotation, item.sx, item.sy);
+    const fx = item.fx || 1;
+    const fy = item.fy || 1;
+    const drawAt = (px, py) => {
+      if (item.type === 'shape') {
+        window.KidArt.drawShape(ctx, item.id, px, py, item.size, item.color, item.filled, item.rotation, item.sx, item.sy);
+      } else if (item.type === 'sticker' && window.KidStamps.has(item.id)) {
+        window.KidStamps.draw(ctx, item.id, px, py, item.size, item.rotation, item.sx, item.sy);
+      } else if (item.type === 'sticker') {
+        window.KidArt.drawSticker(ctx, item.id, px, py, item.size, item.color, item.rotation, item.sx, item.sy);
+      }
+    };
+    if (fx === 1 && fy === 1) {
+      drawAt(item.x, item.y);
+    } else {
+      ctx.save();
+      ctx.translate(item.x, item.y);
+      ctx.scale(fx, fy);
+      drawAt(0, 0);
+      ctx.restore();
     }
   }
 
@@ -634,8 +741,16 @@
         baseCtx.drawImage(paintCanvas, 0, 0);
         baseUrl = snapshotCanvas();
       }
-      state.placed = [...state.placed, item];
-      drawItemToContext(paintCtx, item);
+      const additions = [item];
+      if (state.mirror !== 'off') {
+        getMirrorTransforms(item.x, item.y).slice(1).forEach((m) => {
+          if (Math.hypot(m.x - item.x, m.y - item.y) > 4) {
+            additions.push(getMirroredItem(item, m));
+          }
+        });
+      }
+      state.placed = [...state.placed, ...additions];
+      additions.forEach((a) => drawItemToContext(paintCtx, a));
     }
     if (item.type === 'shape') {
       const { id, size, sx, sy, rotation } = item;
@@ -737,11 +852,13 @@
 
   function isInItemBox(item, pt, margin, least = 0) {
     const box = getItemBox(item);
-    // Turn the tap into the shape's own (unrotated) space
+    // Turn the tap into the shape's own (unflipped, unrotated) space
+    const fx = item.fx || 1;
+    const fy = item.fy || 1;
     const cos = Math.cos(-item.rotation);
     const sin = Math.sin(-item.rotation);
-    const dx = pt.x - item.x;
-    const dy = pt.y - item.y;
+    const dx = (pt.x - item.x) * fx;
+    const dy = (pt.y - item.y) * fy;
     const lx = dx * cos - dy * sin;
     const ly = dx * sin + dy * cos;
     return Math.abs(lx - box.cx) <= Math.max(least, box.hw + margin) && Math.abs(ly - box.cy) <= Math.max(least, box.hh + margin);
@@ -764,7 +881,7 @@
     c.width = span;
     c.height = span;
     const cctx = c.getContext('2d', { willReadFrequently: true });
-    drawItemToContext(cctx, { ...item, x: span / 2, y: span / 2, size, sx: 1, sy: 1, rotation: 0, color: '#000000' });
+    drawItemToContext(cctx, { ...item, x: span / 2, y: span / 2, size, sx: 1, sy: 1, fx: 1, fy: 1, rotation: 0, color: '#000000' });
     const px = cctx.getImageData(0, 0, span, span).data;
     let l = span, t = span, r = 0, b = 0;
     for (let y = 0; y < span; y++) {
@@ -829,11 +946,13 @@
     const border = 4; // the canvas frame border
     const scale = (overlayRect.width - border * 2) / CANVAS_W;
     const box = getItemBox(item);
+    const fx = item.fx || 1;
+    const fy = item.fy || 1;
     const cos = Math.cos(item.rotation);
     const sin = Math.sin(item.rotation);
     const center = {
-      x: overlayRect.left - stageRect.left + border + (item.x + box.cx * cos - box.cy * sin) * scale,
-      y: overlayRect.top - stageRect.top + border + (item.y + box.cx * sin + box.cy * cos) * scale,
+      x: overlayRect.left - stageRect.left + border + (item.x + fx * (box.cx * cos - box.cy * sin)) * scale,
+      y: overlayRect.top - stageRect.top + border + (item.y + fy * (box.cx * sin + box.cy * cos)) * scale,
     };
     const R = 20; // button radius
     const GAP = 22; // each button's distance from the middle of its edge
@@ -895,8 +1014,8 @@
       });
     };
 
-    placePair(stretchBtns.narrower, stretchBtns.wider, { x: cos, y: sin }, { x: -sin, y: cos }, box.hh);
-    placePair(stretchBtns.shorter, stretchBtns.taller, { x: -sin, y: cos }, { x: cos, y: sin }, box.hw);
+    placePair(stretchBtns.narrower, stretchBtns.wider, { x: fx * cos, y: fy * sin }, { x: -fx * sin, y: fy * cos }, box.hh);
+    placePair(stretchBtns.shorter, stretchBtns.taller, { x: -fx * sin, y: fy * cos }, { x: fx * cos, y: fy * sin }, box.hw);
 
     const stuck = (axis, delta) => Math.abs(stretchedSide(item, axis, delta) - item.size * item[axis]) < 0.5;
     stretchBtns.narrower.disabled = stuck('sx', -STRETCH_STEP);
@@ -979,23 +1098,55 @@
     overlayCtx.strokeStyle = '#1F2937';
     overlayCtx.stroke();
     overlayCtx.restore();
+    // Subtle mirror dots so kids can see where the matching paint will appear
+    if (state.mirror !== 'off') {
+      const mirrors = getMirrorTransforms(x, y).slice(1);
+      overlayCtx.save();
+      mirrors.forEach((m) => {
+        if (Math.hypot(m.x - x, m.y - y) < 6) return;
+        overlayCtx.beginPath();
+        overlayCtx.arc(m.x, m.y, Math.max(6 * px, ring * 0.55), 0, Math.PI * 2);
+        overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        overlayCtx.lineWidth = 3.5 * px;
+        overlayCtx.stroke();
+        overlayCtx.strokeStyle = 'rgba(13, 148, 136, 0.85)';
+        overlayCtx.lineWidth = 2 * px;
+        overlayCtx.setLineDash([4 * px, 4 * px]);
+        overlayCtx.stroke();
+        overlayCtx.setLineDash([]);
+      });
+      overlayCtx.restore();
+    }
   }
 
   function renderOverlay() {
     overlayCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    drawMirrorGuides();
 
-    // Draw active floating shape or sticker with soft highlight ring
+    // Draw active floating shape or sticker (plus live mirrored twins) with soft highlight ring
     if (state.activeItem) {
       const item = state.activeItem;
+      if (state.mirror !== 'off' && !item.before) {
+        getMirrorTransforms(item.x, item.y).slice(1).forEach((m) => {
+          if (Math.hypot(m.x - item.x, m.y - item.y) <= 4) return;
+          overlayCtx.save();
+          overlayCtx.globalAlpha = 0.72;
+          drawItemToContext(overlayCtx, getMirroredItem(item, m));
+          overlayCtx.restore();
+        });
+      }
       drawItemToContext(overlayCtx, item);
 
       const box = getItemBox(item);
+      const fx = item.fx || 1;
+      const fy = item.fy || 1;
       const left = box.cx - box.hw;
       const right = box.cx + box.hw;
       const top = box.cy - box.hh;
       const bottom = box.cy + box.hh;
       overlayCtx.save();
       overlayCtx.translate(item.x, item.y);
+      overlayCtx.scale(fx, fy);
       overlayCtx.rotate(item.rotation);
       overlayCtx.strokeStyle = '#2563EB';
       overlayCtx.lineWidth = 4;
@@ -1020,6 +1171,7 @@
         const box = getItemBox(item);
         overlayCtx.save();
         overlayCtx.translate(item.x, item.y);
+        overlayCtx.scale(item.fx || 1, item.fy || 1);
         overlayCtx.rotate(item.rotation);
         overlayCtx.strokeStyle = 'rgba(37, 99, 235, 0.55)';
         overlayCtx.lineWidth = 3;
@@ -1355,18 +1507,36 @@
     commitActiveItem(true);
     const cx = state.buddy.x;
     const cy = state.buddy.y;
-    mergePlaced();
-    paintCtx.save();
+    const blobs = [];
     for (let i = 0; i < 24; i++) {
       const ang = Math.random() * Math.PI * 2;
       const dist = 16 + Math.random() * 190;
-      const rad = 8 + Math.random() * 28;
-      paintCtx.fillStyle = state.isRainbow ? hslToHex(Math.random() * 360, 90, 56) : getStrokeColor(false);
-      paintCtx.globalAlpha = 0.72 + Math.random() * 0.28;
-      paintCtx.beginPath();
-      paintCtx.arc(clamp(cx + Math.cos(ang) * dist, 12, CANVAS_W - 12), clamp(cy + Math.sin(ang) * dist, 12, CANVAS_H - 12), rad, 0, Math.PI * 2);
-      paintCtx.fill();
+      blobs.push({
+        ox: Math.cos(ang) * dist,
+        oy: Math.sin(ang) * dist,
+        rad: 8 + Math.random() * 28,
+        color: state.isRainbow ? hslToHex(Math.random() * 360, 90, 56) : getStrokeColor(false),
+        alpha: 0.72 + Math.random() * 0.28,
+      });
     }
+    const mirrors = getMirrorTransforms(cx, cy);
+    mergePlaced();
+    paintCtx.save();
+    mirrors.forEach((m) => {
+      blobs.forEach((b) => {
+        paintCtx.fillStyle = b.color;
+        paintCtx.globalAlpha = b.alpha;
+        paintCtx.beginPath();
+        paintCtx.arc(
+          clamp(m.x + b.ox * m.fx, 12, CANVAS_W - 12),
+          clamp(m.y + b.oy * m.fy, 12, CANVAS_H - 12),
+          b.rad,
+          0,
+          Math.PI * 2
+        );
+        paintCtx.fill();
+      });
+    });
     paintCtx.restore();
     pushHistory();
     renderOverlay();
@@ -1880,6 +2050,13 @@
     btnSticky.classList.toggle('is-active', state.stickyBrush);
     btnSticky.setAttribute('aria-pressed', String(state.stickyBrush));
 
+    // Mirror buttons
+    document.querySelectorAll('.mirror-btn').forEach((b) => {
+      const on = b.dataset.mirror === state.mirror;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+
     // Size buttons
     document.querySelectorAll('.size-btn').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.size === state.sizeKey);
@@ -2002,6 +2179,18 @@
       updateUI();
       renderOverlay();
       window.KidSound.pop();
+    });
+
+    // Mirror buttons
+    document.querySelectorAll('.mirror-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mirror = btn.dataset.mirror;
+        updateUI();
+        renderOverlay();
+        if (state.mirror === '2') hintText.textContent = 'Butterfly Mirror is ON! Everything you draw copies to the other side!';
+        else if (state.mirror === '4') hintText.textContent = 'Snowflake Mirror is ON! Try drawing, stamping, or hitting Wave or Swirl!';
+        window.KidSound.pop();
+      });
     });
 
     // Size buttons

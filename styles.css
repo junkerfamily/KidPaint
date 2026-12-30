@@ -329,6 +329,52 @@ label.custom-color-btn:focus-within {
   padding-top: 4px;
 }
 
+.mirror-label {
+  padding-top: 4px;
+}
+
+.mirror-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.mirror-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border-radius: 13px;
+  border: 2px solid var(--border-warm);
+  background: #fffaf0;
+  color: var(--text-main);
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 #e2cfaf;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.mirror-btn:hover {
+  background: #f0fdfa;
+}
+
+.mirror-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #e2cfaf;
+}
+
+.mirror-btn.is-active {
+  background: #ccfbf1;
+  border-color: #0d9488;
+  color: #115e59;
+  box-shadow: 0 3px 0 #0f766e;
+}
+
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1311,6 +1357,7 @@ label.custom-color-btn:focus-within {
 .no-flex-gap .tool-dock > .size-label { margin-top: auto; }
 .no-flex-gap .tool-btn > * + *,
 .no-flex-gap .size-btn > * + *,
+.no-flex-gap .mirror-btn > * + *,
 .no-flex-gap .context-item-btn > * + * { margin-top: 3px; }
 .no-flex-gap .topbar > * + *,
 .no-flex-gap .topbar-group > * + *,
@@ -1334,6 +1381,7 @@ label.custom-color-btn:focus-within {
   .no-flex-gap .workspace > * + * { margin-top: 10px; }
   .no-flex-gap .easy-pad > .pad-card { margin: 3px; }
   .no-flex-gap .tool-grid > * + * { margin-left: 6px; }
+  .no-flex-gap .mirror-picker > * + * { margin-left: 5px; }
 }
 
 /* RESPONSIVE */
@@ -1373,6 +1421,15 @@ label.custom-color-btn:focus-within {
   }
   .tool-btn {
     min-width: 60px;
+    min-height: 54px;
+  }
+  .mirror-picker {
+    display: flex;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .mirror-btn {
+    min-width: 44px;
     min-height: 54px;
   }
   .size-picker {

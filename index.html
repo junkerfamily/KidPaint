@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KidPaint — First Art Studio</title>
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -185,6 +185,35 @@
               <circle cx="12" cy="8" r="6" stroke-dasharray="3 3" stroke-opacity="0.7"/>
             </svg>
             <span>No-Hold</span>
+          </button>
+        </div>
+
+        <div class="dock-section-label mirror-label">Mirror</div>
+        <div class="mirror-picker" role="group" aria-label="Mirror drawing">
+          <button class="mirror-btn is-active" data-mirror="off" type="button" aria-pressed="true" title="No mirror">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5" fill="currentColor" fill-opacity="0.22"/>
+            </svg>
+            <span>Off</span>
+          </button>
+          <button class="mirror-btn" data-mirror="2" type="button" aria-pressed="false" title="Butterfly mirror (left and right)" aria-label="Butterfly mirror (2 ways)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2.5 2.5"/>
+              <path d="M9.5 6.5L4 12l5.5 5.5z" fill="currentColor" fill-opacity="0.3"/>
+              <path d="M14.5 6.5L20 12l-5.5 5.5z" fill="currentColor" fill-opacity="0.3"/>
+            </svg>
+            <span>2×</span>
+          </button>
+          <button class="mirror-btn" data-mirror="4" type="button" aria-pressed="false" title="Snowflake mirror (4 ways)" aria-label="Snowflake mirror (4 ways)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="2.5" x2="12" y2="21.5" stroke-dasharray="2.5 2.5"/>
+              <line x1="2.5" y1="12" x2="21.5" y2="12" stroke-dasharray="2.5 2.5"/>
+              <circle cx="7" cy="7" r="2.2" fill="currentColor" fill-opacity="0.4"/>
+              <circle cx="17" cy="7" r="2.2" fill="currentColor" fill-opacity="0.4"/>
+              <circle cx="7" cy="17" r="2.2" fill="currentColor" fill-opacity="0.4"/>
+              <circle cx="17" cy="17" r="2.2" fill="currentColor" fill-opacity="0.4"/>
+            </svg>
+            <span>4×</span>
           </button>
         </div>
 
@@ -434,9 +463,9 @@
     </div>
   </div>
 
-  <script src="sound.js?v=12"></script>
-  <script src="art-library.js?v=12"></script>
-  <script src="my-stamps.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="sound.js?v=13"></script>
+  <script src="art-library.js?v=13"></script>
+  <script src="my-stamps.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
